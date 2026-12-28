@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+</head>
+<body>
+<title>大字簡譜本</title>
+<meta name="claude:search" content="大字版簡譜打譜網頁，給樂齡長輩與音樂班使用。按大按鈕輸入音符、高低音、拍子與歌詞，可試聽、儲存、列印或下載圖片。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 版面：左為白色譜紙，右為大按鍵盤；窄螢幕上下排列 */
+:root{--bg:#eef2f5;--fg:#111820;--card:#fff;--line:#5b6b7a;--accent:#0b4f9c;--on:#fff;--soft:#dceafa;--danger:#a3141c;--warn:#8a4b00;font-size:20px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151b;--fg:#f3f6f9;--card:#1b232c;--line:#8fa0b0;--accent:#8cc2ff;--on:#06182c;--soft:#243a55;--danger:#ff9a9f;--warn:#ffc46b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10151b;--fg:#f3f6f9;--card:#1b232c;--line:#8fa0b0;--accent:#8cc2ff;--on:#06182c;--soft:#243a55;--danger:#ff9a9f;--warn:#ffc46b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:1.8rem;margin:0}
+h2{font-size:1.1rem;margin:0 0 8px}
+button,input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:2px solid var(--line);border-radius:10px;min-height:60px;max-width:100%}
+button{cursor:pointer;font-weight:700;padding:4px 14px;line-height:1.25;touch-action:manipulation}
+button:active{background:var(--soft)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
+input,select,textarea{padding:6px 10px;width:100%}
+.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.main:active{background:var(--accent);filter:brightness(1.15)}
+.danger{color:var(--danger);border-color:var(--danger)}
+header,.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header{justify-content:space-between;margin-bottom:12px}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:16px;align-items:start}
+@media (max-width:980px){.wrap{grid-template-columns:minmax(0,1fr)}#paper{max-height:48vh;overflow-y:auto}}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+label{display:block;font-weight:700}
+#paper{background:#fff;border:2px solid var(--line);border-radius:6px;overflow:hidden;min-height:260px}
+#paper svg{display:block}
+#status{min-height:1.6em;margin:8px 0;font-weight:700}
+#warn{color:var(--warn);font-weight:700}
+.grid{display:grid;gap:8px;margin-bottom:8px}
+.c4{grid-template-columns:repeat(4,minmax(0,1fr))}.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.num{font-size:2.1rem;min-height:84px}
+.num small{display:block;font-size:.85rem;font-weight:400}
+details summary{font-weight:700;min-height:48px;cursor:pointer;font-size:1.1rem}
+dialog{background:var(--card);color:var(--fg);border:3px solid var(--line);border-radius:14px;max-width:min(92vw,520px);font-size:1.1rem}
+dialog#pv{width:96vw;max-width:1000px;max-height:94vh;padding:12px}
+#pvPaper{background:#fff;border-radius:6px}#pvPaper svg{display:block;width:100%;height:auto}
+#pvClose{position:sticky;top:0;width:100%;margin-bottom:8px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+@media print{body{background:#fff;padding:0}header,.side,.tools,#status,#warn{display:none!important}.wrap{display:block}.card{padding:0;margin:0;background:#fff}#paper{border:0;max-height:none;overflow:visible}}
+</style>
+
+<header>
+  <h1>大字簡譜本</h1>
+  <div class="row">
+    <button id="help">使用說明</button>
+    <button id="smaller" aria-label="譜字縮小">字小一點</button>
+    <button id="bigger" aria-label="譜字放大">字大一點</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <main>
+    <div class="card tools fields">
+      <div><label for="title">歌名</label><input id="title"></div>
+      <div><label for="key">調號</label><select id="key"></select></div>
+      <div><label for="meter">拍號</label><select id="meter"></select></div>
+      <div><label for="tempo">速度</label><select id="tempo"><option value="60">慢</option><option value="84">中</option><option value="112">快</option></select></div>
+    </div>
+    <div class="card">
+      <div id="paper" aria-label="簡譜預覽，點音符可以修改"></div>
+      <div id="status" role="status"></div>
+      <div id="warn"></div>
+      <div class="row tools">
+        <button class="main" id="play">▶ 試聽</button>
+        <button id="preview">🔍 預覽樂譜</button>
+        <button id="print">列印</button>
+        <button id="png">存成圖片</button>
+        <button id="songs">我的歌曲</button>
+        <button id="new">寫新歌</button>
+      </div>
+    </div>
+  </main>
+
+  <div class="side">
+    <div class="card">
+      <h2>1. 按音符</h2>
+      <div class="grid c4" id="nums"></div>
+      <h2>2. 修改框起來的音</h2>
+      <div class="grid c3">
+        <button data-m="up">高音<br>上加點</button>
+        <button data-m="down">低音<br>下加點</button>
+        <button data-m="dot">附點<br>多半拍</button>
+        <button data-m="u1">半拍<br>一條底線</button>
+        <button data-m="u2">¼拍<br>兩條底線</button>
+        <button data-m="tie">連音線<br>接下一音</button>
+        <button data-m="sharp">♯ 升</button>
+        <button data-m="flat">♭ 降</button>
+        <button data-m="dash">— 延長<br>一拍</button>
+      </div>
+      <div class="grid c2">
+        <button data-add="bar">｜ 小節線</button>
+        <button data-add="br">↵ 換一行</button>
+      </div>
+      <div class="grid c3">
+        <button data-add="rs">‖: 反覆起</button>
+        <button data-add="re">:‖ 反覆止</button>
+        <button data-add="end">‖ 結束線</button>
+      </div>
+      <div class="grid c3">
+        <button id="prev">◀ 前一個</button>
+        <button id="next">後一個 ▶</button>
+        <button id="undo">↶ 復原</button>
+      </div>
+      <button class="danger" id="del" style="width:100%">刪除框起來的</button>
+    </div>
+    <div class="card">
+      <h2>3. 填歌詞</h2>
+      <label for="lyrics">整首歌詞（一個字配一個音）</label>
+      <textarea id="lyrics" rows="3" placeholder="直接打字或貼上。某個音不要字，打一個 _"></textarea>
+      <button id="fill" class="main" style="width:100%;margin-top:8px">把歌詞放到音符下面</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="dlg"><div id="dlgBody"></div><div class="row" id="dlgBtns" style="margin-top:14px"></div></dialog>
+
+<dialog id="pv"><button class="main" id="pvClose">✕ 關閉預覽，繼續修改</button><div id="pvPaper"></div></dialog>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const KEYS={C:0,"♭D":1,D:2,"♭E":3,E:4,F:5,"♯F":6,G:-5,"♭A":-4,A:-3,"♭B":-2,B:-1};
+const METERS=["4/4","3/4","2/4","6/8"];
+const SEMI=[0,2,4,5,7,9,11];
+const NAMES=["Do","Re","Mi","Fa","Sol","La","Si"];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const note=(d,o={})=>Object.assign({t:"n",d,oct:0,acc:"",u:0,dot:false,tie:false,ly:""},o);
+
+function sample(){
+  const n=[];
+  "1 1 5 5 | 6 6 5 - | 4 4 3 3 | 2 2 1 -".split(" ").forEach(c=>{
+    n.push(c==="|"?{t:"bar"}:c==="-"?{t:"d"}:note(+c,{ly:NAMES[c-1]}));
+  });
+  n.push({t:"end"});
+  return {id:uid(),title:"小星星（範例）",key:"C",meter:"4/4",tempo:"84",items:n};
+}
+
+let store={songs:[],cur:null,size:44};
+try{const s=JSON.parse(localStorage.getItem("jianpu")||"null");if(s&&s.songs&&s.songs.length)store=s}catch(e){}
+if(!store.songs.length){const s=sample();store.songs=[s];store.cur=s.id}
+let song=store.songs.find(s=>s.id===store.cur)||store.songs[0];
+let sel=song.items.length-1, history=[], playing=null, playIdx=-1, saveOK=true;
+
+function save(){
+  store.cur=song.id;
+  try{localStorage.setItem("jianpu",JSON.stringify(store));saveOK=true}catch(e){saveOK=false}
+}
+function snap(){history.push(JSON.stringify({items:song.items,sel}));if(history.length>80)history.shift()}
+function say(t){$("#status").textContent=t+(saveOK?"":"（這台裝置無法自動儲存，請存成圖片）")}
+
+/* 拍數（以四分音符為一拍） */
+function beats(it){if(it.t==="d")return 1;if(it.t!=="n")return 0;return (it.u===2?.25:it.u===1?.5:1)*(it.dot?1.5:1)}
+const isBar=it=>["bar","rs","re","end"].includes(it.t);
+
+function checkBars(){
+  const [a,b]=song.meter.split("/").map(Number), need=a*4/b;
+  let sum=0,no=1,bad=[];
+  song.items.forEach(it=>{
+    if(isBar(it)){
+      if(sum>0){if(sum>need+.001)bad.push(`第${no}小節多了拍`);else if(sum<need-.001&&no>1)bad.push(`第${no}小節少了拍`);no++}
+      sum=0;
+    }else sum+=beats(it);
+  });
+  if(sum>need+.001)bad.push(`第${no}小節多了拍`);
+  return bad.length?"提醒："+bad.slice(0,3).join("、")+(bad.length>3?"…":""):"";
+}
+
+/* 畫譜：螢幕、列印、圖片共用 */
+function draw(W,size,forExport){
+  const w=it=>it.t==="n"?size*(it.u?1.0:1.3)+(it.acc?size*.25:0)+(it.dot?size*.3:0):it.t==="d"?size*1.15:it.t==="br"?size*.5:size*.75;
+  const widthOf=it=>Math.max(w(it),it.ly?[...it.ly].reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.55),0)*size*.62+8:0);
+  const M=16, avail=W-M*2;
+  /* 以小節為單位換行 */
+  const groups=[[]];
+  song.items.forEach((it,i)=>{
+    groups[groups.length-1].push(i);
+    if(isBar(it)||it.t==="br")groups.push([]);
+  });
+  const lines=[[]];let x=0;
+  groups.forEach(g=>{
+    const gw=g.reduce((s,i)=>s+widthOf(song.items[i]),0);
+    if(x>0&&x+gw>avail){lines.push([]);x=0}
+    g.forEach(i=>{
+      const iw=widthOf(song.items[i]);
+      if(x>0&&x+iw>avail){lines.push([]);x=0}
+      lines[lines.length-1].push({i,x:M+x,w:iw});x+=iw;
+      if(song.items[i].t==="br"){lines.push([]);x=0}
+    });
+  });
+  const head=size*2.5, lh=size*2.9;
+  const H=head+Math.max(lines.length,1)*lh+16;
+  const T=(x,y,s,fs,extra="")=>`<text x="${x}" y="${y}" font-size="${fs}" text-anchor="middle" ${extra}>${esc(s)}</text>`;
+  const L=(x1,y1,x2,y2,sw=2.5)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#000" stroke-width="${sw}"/>`;
+  const C=(x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#000"/>`;
+  let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="#000" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif"><rect width="${W}" height="${H}" fill="#fff"/>`;
+  o+=T(W/2,size*1.05,song.title||"（未命名）",Math.min(size*.95,W/Math.max([...(song.title||"")].length,8)*.95),'font-weight="700"');
+  o+=`<text x="${M}" y="${size*1.95}" font-size="${size*.55}" font-weight="700">1=${esc(song.key)}　${esc(song.meter)}</text>`;
+  /* 拍位置，用來連接底線 */
+  let pos=0;const at=song.items.map(it=>{if(isBar(it)){pos=0;return 0}const p=pos;pos+=beats(it);return p});
+  const unit=song.meter==="6/8"?1.5:1;
+  const where={};
+  lines.forEach((ln,li)=>{
+    const y=head+li*lh+size*1.35;
+    ln.forEach(c=>{
+      const it=song.items[c.i], cx=c.x+c.w/2; where[c.i]={cx,y,li};
+      if(!forExport&&(c.i===sel||c.i===playIdx))
+        o+=`<rect x="${c.x+1}" y="${y-size*1.35}" width="${c.w-2}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
+      if(it.t==="n"){
+        o+=T(cx,y,it.d,size,'font-weight="700"');
+        if(it.acc)o+=T(cx-size*.48,y-size*.25,it.acc,size*.55,'font-weight="700"');
+        if(it.dot)o+=C(cx+size*.5,y-size*.33,size*.08);
+        for(let k=1;k<=it.u;k++){
+          const uy=y+size*.1+k*size*.13;
+          let x1=cx-size*.34,x2=cx+size*.34;
+          const nx=ln.find(d=>d.i===c.i+1), n=song.items[c.i+1];
+          if(nx&&n.t==="n"&&n.u>=k&&Math.floor(at[c.i]/unit+.001)===Math.floor(at[c.i+1]/unit+.001))x2=nx.x+nx.w/2-size*.34;
+          o+=L(x1,uy,x2,uy,size*.065);
+        }
+        for(let k=0;k<Math.abs(it.oct);k++){
+          const dy=it.oct>0?y-size*.9-k*size*.22:y+size*.2+it.u*size*.13+k*size*.22;
+          o+=C(cx,dy,size*.08);
+        }
+        if(it.ly)o+=T(cx,y+size*1.05,it.ly,size*.62);
+      }else if(it.t==="d"){
+        o+=L(cx-size*.28,y-size*.33,cx+size*.28,y-size*.33,size*.09);
+      }else if(it.t==="br"){
+        if(!forExport)o+=T(cx,y,"↵",size*.5,'fill="#777"');
+      }else{
+        const t=y-size*.85,b=y+size*.15,thin=size*.06,thick=size*.16;
+        if(it.t==="bar")o+=L(cx,t,cx,b,thin);
+        if(it.t==="end")o+=L(cx-size*.14,t,cx-size*.14,b,thin)+L(cx+size*.08,t,cx+size*.08,b,thick);
+        if(it.t==="rs")o+=L(cx-size*.22,t,cx-size*.22,b,thick)+L(cx-size*.04,t,cx-size*.04,b,thin)+C(cx+size*.18,y-size*.5,size*.07)+C(cx+size*.18,y-size*.2,size*.07);
+        if(it.t==="re")o+=L(cx+size*.22,t,cx+size*.22,b,thick)+L(cx+size*.04,t,cx+size*.04,b,thin)+C(cx-size*.18,y-size*.5,size*.07)+C(cx-size*.18,y-size*.2,size*.07);
+      }
+      if(!forExport)o+=`<rect data-i="${c.i}" x="${c.x}" y="${y-size*1.35}" width="${c.w}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
+    });
+  });
+  /* 連音線 */
+  song.items.forEach((it,i)=>{
+    if(it.t!=="n"||!it.tie)return;
+    let j=i+1;while(j<song.items.length&&song.items[j].t!=="n")j++;
+    const a=where[i],b=where[j];if(!a)return;
+    const ay=a.y-size*(1.05+Math.max(it.oct,0)*.22);
+    const bx=b&&b.li===a.li?b.cx:Math.min(a.cx+size,W-4);
+    o+=`<path d="M${a.cx} ${ay} Q${(a.cx+bx)/2} ${ay-size*.4} ${bx} ${ay}" fill="none" stroke="#000" stroke-width="${size*.055}" pointer-events="none"/>`;
+  });
+  return {svg:o+"</svg>",w:W,h:H};
+}
+
+function render(){
+  const W=Math.max($("#paper").clientWidth,280);
+  $("#paper").innerHTML=draw(W,store.size,false).svg;
+  $("#warn").textContent=checkBars();
+  /* 小螢幕譜紙可捲動，讓框起來的音保持看得到 */
+  const p=$("#paper"),r=p.querySelector("rect[stroke]");
+  if(r){const y=+r.getAttribute("y"),h=+r.getAttribute("height");
+    if(y<p.scrollTop)p.scrollTop=y;else if(y+h>p.scrollTop+p.clientHeight)p.scrollTop=y+h-p.clientHeight}
+}
+function refresh(msg){save();render();if(msg!==undefined)say(msg)}
+
+function insert(it,msg){
+  stop();snap();sel++;song.items.splice(sel,0,it);refresh(msg);
+}
+function modify(m){
+  stop();
+  if(m==="dash"){insert({t:"d"},"加了延長一拍");return}
+  const it=song.items[sel];
+  if(!it||it.t!=="n"){say("請先點一個音符，再按這個按鈕");return}
+  if(it.d===0&&["up","down","sharp","flat","tie"].includes(m)){say("休止符 0 不能加高低音、升降或連音線");return}
+  snap();
+  if(m==="up")it.oct=Math.min(2,it.oct+1);
+  if(m==="down")it.oct=Math.max(-2,it.oct-1);
+  if(m==="dot")it.dot=!it.dot;
+  if(m==="u1")it.u=it.u===1?0:1;
+  if(m==="u2")it.u=it.u===2?0:2;
+  if(m==="tie")it.tie=!it.tie;
+  if(m==="sharp")it.acc=it.acc==="♯"?"":"♯";
+  if(m==="flat")it.acc=it.acc==="♭"?"":"♭";
+  refresh("改好了");
+}
+function del(){
+  stop();if(sel<0){say("沒有可以刪除的東西");return}
+  snap();song.items.splice(sel,1);sel=Math.max(sel-1,song.items.length?0:-1);refresh("刪掉了。按「復原」可以拿回來");
+}
+function undo(){
+  stop();const h=history.pop();if(!h){say("沒有可以復原的步驟");return}
+  const d=JSON.parse(h);song.items=d.items;sel=d.sel;refresh("回到上一步");
+}
+function move(d){stop();sel=Math.max(-1,Math.min(song.items.length-1,sel+d));render();say(sel<0?"在最前面，新的音會加在開頭":"新的音會加在框框後面")}
+
+/* 試聽 */
+let ac=null;
+function order(){
+  const out=[];let start=0,done=new Set();
+  for(let i=0;i<song.items.length;i++){
+    const t=song.items[i].t;out.push(i);
+    if(t==="rs")start=i;
+    if(t==="re"&&!done.has(i)){done.add(i);i=start-1}
+  }
+  return out;
+}
+function stop(){
+  if(!playing)return;
+  playing.timers.forEach(clearTimeout);playing.osc.forEach(o=>{try{o.stop()}catch(e){}});
+  playing=null;playIdx=-1;$("#play").textContent="▶ 試聽";render();
+}
+function play(){
+  if(playing){stop();return}
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC){say("這台裝置不能播放聲音");return}
+  ac=ac||new AC();ac.resume();
+  const sec=60/Number(song.tempo), seq=order(), ev=[];
+  let t=0,last=null,tied=false;
+  seq.forEach(i=>{
+    const it=song.items[i];
+    if(it.t==="n"){
+      const semi=it.d?KEYS[song.key]+SEMI[it.d-1]+12*it.oct+(it.acc==="♯"?1:it.acc==="♭"?-1:0):null;
+      if(tied&&last&&last.semi===semi)last.len+=beats(it)*sec;
+      else{last={semi,at:t,len:beats(it)*sec};ev.push(last)}
+      tied=it.tie;
+    }else if(it.t==="d"&&last)last.len+=sec;
+    if(beats(it)){ev.push({mark:i,at:t});t+=beats(it)*sec}
+  });
+  if(!t){say("還沒有音符，請先按數字");return}
+  playing={timers:[],osc:[]};$("#play").textContent="■ 停止";
+  const t0=ac.currentTime+.1;
+  ev.forEach(e=>{
+    if(e.mark!==undefined)playing.timers.push(setTimeout(()=>{playIdx=e.mark;render()},e.at*1000+100));
+    else if(e.semi!==null){
+      const o=ac.createOscillator(),g=ac.createGain(),a=t0+e.at;
+      o.type="triangle";o.frequency.value=261.63*Math.pow(2,e.semi/12);
+      g.gain.setValueAtTime(0,a);g.gain.linearRampToValueAtTime(.35,a+.03);
+      g.gain.setValueAtTime(.35,a+Math.max(.04,e.len-.08));g.gain.linearRampToValueAtTime(0,a+e.len);
+      o.connect(g).connect(ac.destination);o.start(a);o.stop(a+e.len+.02);playing.osc.push(o);
+    }
+  });
+  playing.timers.push(setTimeout(stop,t*1000+300));
+}
+
+/* 對話框 */
+function dialog(html,buttons){
+  $("#dlgBody").innerHTML=html;$("#dlgBtns").innerHTML="";
+  buttons.forEach(([label,cls,fn])=>{
+    const b=document.createElement("button");b.textContent=label;b.className=cls;
+    b.onclick=()=>{$("#dlg").close();fn&&fn()};$("#dlgBtns").append(b);
+  });
+  $("#dlg").showModal();
+}
+function open(s){stop();song=s;sel=s.items.length-1;history=[];syncFields();refresh("已打開："+(s.title||"（未命名）"))}
+function songList(){
+  dialog('<h2>我的歌曲</h2><div id="list" class="grid"></div>',[["關閉","main"]]);
+  store.songs.forEach(s=>{
+    const r=document.createElement("div");r.className="row";
+    const a=document.createElement("button");a.textContent=(s===song?"✓ ":"")+(s.title||"（未命名）");a.style.flex="1";
+    a.onclick=()=>{$("#dlg").close();open(s)};
+    const d=document.createElement("button");d.textContent="刪除";d.className="danger";
+    d.onclick=()=>{$("#dlg").close();dialog(`<p>確定要刪除「${esc(s.title||"未命名")}」嗎？刪除後拿不回來。</p>`,[["不要刪","main"],["確定刪除","danger",()=>{
+      store.songs=store.songs.filter(x=>x!==s);
+      if(!store.songs.length)store.songs=[blank()];
+      open(s===song?store.songs[0]:song);
+    }]])};
+    r.append(a,d);$("#list").append(r);
+  });
+}
+function blank(){return {id:uid(),title:"",key:"C",meter:"4/4",tempo:"84",items:[]}}
+function syncFields(){["title","key","meter","tempo"].forEach(k=>$("#"+k).value=song[k]);
+  $("#lyrics").value=song.items.filter(i=>i.t==="n"&&i.d).map(i=>i.ly||"_").join("").replace(/_+$/,"")}
+
+/* 歌詞：中文一字一音；英文以空格分開 */
+function fill(){
+  const parts=$("#lyrics").value.match(/[A-Za-z0-9'’-]+[，。！？、,.!?]*|_|[^\s_，。！？、,.!?；;：:「」][，。！？、,.!?；;：:」]*/g)||[];
+  const ns=song.items.filter(i=>i.t==="n"&&i.d);
+  snap();ns.forEach((n,k)=>n.ly=!parts[k]||parts[k]==="_"?"":parts[k]);
+  refresh(parts.length>ns.length?`歌詞多了 ${parts.length-ns.length} 個字，請再加音符`:"歌詞放好了");
+}
+
+/* 存圖片 */
+let downloads=null;
+const inViewer=!!window.claude;
+function makePNG(){
+  return new Promise((ok,bad)=>{
+    const p=draw(1000,56,true),img=new Image();
+    img.onload=()=>{const c=document.createElement("canvas");c.width=p.w*2;c.height=p.h*2;
+      const g=c.getContext("2d");g.scale(2,2);g.drawImage(img,0,0);c.toBlob(b=>b?ok(b):bad(),"image/png")};
+    img.onerror=bad;img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(p.svg);
+  });
+}
+async function savePNG(){
+  try{
+    const blob=await makePNG(),name=(song.title||"簡譜").replace(/[\\/:*?"<>|]/g,"")+".png";
+    if(downloads){await downloads.save({filename:name,data:blob})}
+    else{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+    say("圖片存好了，可以打開圖片來列印或傳給朋友");
+  }catch(e){say("圖片沒有存成功。可以改用手機截圖")}
+}
+if(inViewer){
+  /* 網頁預覽環境不能直接列印，改用圖片 */
+  $("#print").hidden=true;$("#png").hidden=true;
+  window.claude.use("downloads").then(d=>{downloads=d;$("#png").hidden=!d});
+}
+
+/* 介面 */
+$("#key").innerHTML=Object.keys(KEYS).map(k=>`<option value="${k}">1=${k}</option>`).join("");
+$("#meter").innerHTML=METERS.map(m=>`<option>${m}</option>`).join("");
+$("#nums").innerHTML=[1,2,3,4,5,6,7,0].map(d=>`<button class="num main" data-n="${d}">${d}<small>${d?NAMES[d-1]:"休止"}</small></button>`).join("");
+$("#nums").onclick=e=>{const b=e.target.closest("[data-n]");if(b)insert(note(+b.dataset.n),"加了 "+b.dataset.n)};
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>modify(b.dataset.m));
+document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>insert({t:b.dataset.add},"加好了"));
+["title","key","meter","tempo"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;refresh()}));
+$("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
+$("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
+$("#play").onclick=play;$("#png").onclick=savePNG;$("#fill").onclick=fill;$("#songs").onclick=songList;
+$("#print").onclick=()=>{stop();const k=sel;sel=-1;render();window.print();sel=k;render()};
+$("#preview").onclick=()=>{stop();const W=Math.max(360,Math.min(900,window.innerWidth-60));$("#pvPaper").innerHTML=draw(W,Math.max(44,store.size),true).svg;$("#pv").showModal()};
+$("#pvClose").onclick=()=>$("#pv").close();
+$("#new").onclick=()=>{const s=blank();store.songs.unshift(s);open(s);say("新歌開好了，舊的歌在「我的歌曲」裡");$("#title").focus()};
+$("#bigger").onclick=()=>{store.size=Math.min(68,store.size+6);refresh("譜字大小："+store.size)};
+$("#smaller").onclick=()=>{store.size=Math.max(32,store.size-6);refresh("譜字大小："+store.size)};
+$("#help").onclick=()=>dialog('<h2>使用說明</h2><ol><li>寫上歌名，選調號和拍號。</li><li>按藍色數字加音符。</li><li>要高音、低音、半拍，音符框起來時按下面的按鈕。</li><li>唱完一小節按「小節線」。</li><li>寫錯了按「復原」或「刪除」。</li><li>按「試聽」聽聽看。</li></ol><p>歌曲會自動存在這台裝置的瀏覽器裡。清除瀏覽資料會一起清掉，重要的歌請另外存成圖片。</p>',[["我知道了","main"]]);
+document.addEventListener("keydown",e=>{
+  if(e.target.matches("input,textarea,select")||$("#dlg").open||$("#pv").open||e.ctrlKey||e.metaKey)return;
+  if(/^[0-7]$/.test(e.key))insert(note(+e.key),"加了 "+e.key);
+  else if(e.key==="Backspace"){e.preventDefault();del()}
+  else if(e.key==="ArrowLeft")move(-1);
+  else if(e.key==="ArrowRight")move(1);
+  else if(e.key==="|")insert({t:"bar"},"加了小節線");
+  else if(e.key==="-")modify("dash");
+});
+let rw=0;new ResizeObserver(()=>{const w=$("#paper").clientWidth;if(w!==rw){rw=w;render()}}).observe($("#paper"));
+window.addEventListener("beforeprint",()=>{$("#paper").innerHTML=draw(720,Math.max(52,store.size),true).svg});
+window.addEventListener("afterprint",render);
+syncFields();render();say("點譜上的音符可以修改。");
+</script>
+</body>
+</html>
