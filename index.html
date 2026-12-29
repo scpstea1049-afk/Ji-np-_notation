@@ -72,6 +72,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <div><label for="tempo">速度</label><select id="tempo"><option value="60">慢</option><option value="84">中</option><option value="112">快</option></select></div>
       <div><label for="per">每行幾小節</label><select id="per"><option value="4">4 小節</option><option value="3">3 小節</option><option value="2">2 小節</option><option value="0">自動</option></select></div>
       <div><label for="weight">數字粗細</label><select id="weight"><option value="normal">一般</option><option value="bold">加粗</option><option value="heavy">特粗</option></select></div>
+      <div><label for="barNo">小節數字</label><select id="barNo"><option value="all">每小節</option><option value="line">每行開頭</option><option value="none">不顯示</option></select></div>
       <div><label for="teacher">製譜老師</label><input id="teacher" maxlength="20" placeholder="老師姓名"></div>
     </div>
     <div class="card">
@@ -183,7 +184,9 @@ const isBar=it=>["bar","rs","re","end"].includes(it.t);
 
 function checkBars(){
   const [a,b]=song.meter.split("/").map(Number), need=a*4/b;
-  let sum=0,no=1,bad=[];
+  const firstEnd=song.items.findIndex(isBar);
+  const head=song.items.slice(0,firstEnd).reduce((t,i)=>t+beats(i),0);
+  let sum=0,no=firstEnd>0&&head>0&&head<need-.001&&song.items.slice(firstEnd+1).some(beats)?0:1,bad=[];
   song.items.forEach(it=>{
     if(isBar(it)){
       if(sum>0){if(sum>need+.001)bad.push(`第${no}小節多了拍`);else if(sum<need-.001&&no>1)bad.push(`第${no}小節少了拍`);no++}
@@ -216,6 +219,12 @@ function draw(W,size,forExport,opt={}){
     if(!has&&measures.length&&!measures[measures.length-1].br)measures[measures.length-1].g.push(...cur);
     else measures.push({g:cur});
   }
+  /* 小節編號；第一小節拍子不足（弱起）不算 */
+  const sumOf=g=>g.reduce((t,i)=>t+beats(song.items[i]),0);
+  const [ma,mb]=song.meter.split("/").map(Number);
+  let barNum=measures.length>1&&sumOf(measures[0].g)<ma*4/mb-.001?0:1;
+  const numAt={};
+  measures.forEach(m=>{if(sumOf(m.g)){if(barNum)numAt[m.g[0]]=barNum;barNum++}});
   const natural=g=>g.reduce((s,i)=>s+widthOf(song.items[i]),0);
   const col=per?avail/per:avail;
   /* 固定小節數時，字太擠就整首一起縮小 */
@@ -259,7 +268,12 @@ function draw(W,size,forExport,opt={}){
   const where={};
   shown.forEach((ln,li)=>{
     const y=head+li*lh+size*1.35;
+    const mode=store.barNo||"all";
+    const firstNum=ln.find(c=>numAt[c.i]);
     ln.forEach(c=>{
+      if(numAt[c.i]&&(mode==="all"||(mode==="line"&&c===firstNum)))
+        var label=`<text x="${c.x+2}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" pointer-events="none">${numAt[c.i]}</text>`;
+      else var label="";
       const it=song.items[c.i], cx=c.x+c.w/2; where[c.i]={cx,y,li};
       if(!forExport&&(c.i===sel||c.i===playIdx))
         o+=`<rect x="${c.x+1}" y="${y-size*1.35}" width="${c.w-2}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
@@ -291,6 +305,7 @@ function draw(W,size,forExport,opt={}){
         if(it.t==="rs")o+=L(cx-size*.22,t,cx-size*.22,b,thick)+L(cx-size*.04,t,cx-size*.04,b,thin)+C(cx+size*.18,y-size*.5,size*.07)+C(cx+size*.18,y-size*.2,size*.07);
         if(it.t==="re")o+=L(cx+size*.22,t,cx+size*.22,b,thick)+L(cx+size*.04,t,cx+size*.04,b,thin)+C(cx-size*.18,y-size*.5,size*.07)+C(cx-size*.18,y-size*.2,size*.07);
       }
+      o+=label;
       if(!forExport)o+=`<rect data-i="${c.i}" x="${c.x}" y="${y-size*1.35}" width="${c.w}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
     });
   });
@@ -547,6 +562,8 @@ document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>insert({t:b.dat
 ["title","key","meter","tempo","per","teacher"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;if(k==="teacher")store.teacher=e.target.value;refresh()}));
 $("#weight").value=store.weight||"bold";
 $("#weight").onchange=e=>{store.weight=e.target.value;refresh("數字粗細改好了")};
+$("#barNo").value=store.barNo||"all";
+$("#barNo").onchange=e=>{store.barNo=e.target.value;refresh("小節數字改好了")};
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
 document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
 $("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
