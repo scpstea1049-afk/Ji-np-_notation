@@ -32,7 +32,7 @@ header{justify-content:space-between;margin-bottom:12px}
 .card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 label{display:block;font-weight:700}
-#paper{background:#fff;border:2px solid var(--line);border-radius:6px;overflow:hidden;min-height:260px}
+#paper{background:#fff;border:2px solid var(--line);border-radius:6px;overflow-y:auto;max-height:70vh;min-height:260px}
 #paper svg{display:block}
 #status{min-height:1.6em;margin:8px 0;font-weight:700}
 #warn{color:var(--warn);font-weight:700}
@@ -45,7 +45,10 @@ dialog{background:var(--card);color:var(--fg);border:3px solid var(--line);borde
 dialog#pv{width:96vw;max-width:1000px;max-height:94vh;padding:12px}
 #pvPaper{background:#fff;border-radius:6px}#pvPaper svg{display:block;width:100%;height:auto;border:1px solid #888;margin-bottom:12px}
 #printArea{display:none}
-#pvClose{position:sticky;top:0;width:100%;margin-bottom:8px}
+.pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;text-align:center}
+button:disabled{opacity:.4;cursor:default}
+#pvBar{position:sticky;top:0;background:var(--card);padding-bottom:4px}
+#pvClose{width:100%;margin-bottom:8px}
 dialog::backdrop{background:rgba(0,0,0,.55)}
 @page{size:A4;margin:0}
 @media print{body{background:#fff;padding:0}body>*:not(#printArea){display:none!important}#printArea{display:block}#printArea svg{display:block;width:210mm;height:296mm;break-after:page}#printArea svg:last-child{break-after:auto}}
@@ -69,8 +72,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <div><label for="tempo">速度</label><select id="tempo"><option value="60">慢</option><option value="84">中</option><option value="112">快</option></select></div>
       <div><label for="per">每行幾小節</label><select id="per"><option value="4">4 小節</option><option value="3">3 小節</option><option value="2">2 小節</option><option value="0">自動</option></select></div>
       <div><label for="weight">數字粗細</label><select id="weight"><option value="normal">一般</option><option value="bold">加粗</option><option value="heavy">特粗</option></select></div>
+      <div><label for="teacher">製譜老師</label><input id="teacher" maxlength="20" placeholder="老師姓名"></div>
     </div>
     <div class="card">
+      <div class="pager tools"><button class="main" id="pgPrev">◀ 上一頁</button><b id="pageNo"></b><button class="main" id="pgNext">下一頁 ▶</button></div>
       <div id="paper" aria-label="簡譜預覽，點音符可以修改"></div>
       <div id="status" role="status"></div>
       <div id="warn"></div>
@@ -135,7 +140,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 
 <dialog id="dlg"><div id="dlgBody"></div><div class="row" id="dlgBtns" style="margin-top:14px"></div></dialog>
 
-<dialog id="pv"><button class="main" id="pvClose">✕ 關閉預覽，繼續修改</button><div id="pvPaper"></div></dialog>
+<dialog id="pv"><div id="pvBar"><button class="main" id="pvClose">✕ 關閉預覽，繼續修改</button><div class="pager"><button class="main" id="pvPrev">◀ 上一頁</button><b id="pvNo"></b><button class="main" id="pvNext">下一頁 ▶</button></div></div><div id="pvPaper"></div></dialog>
 
 <div id="printArea"></div>
 
@@ -236,7 +241,7 @@ function draw(W,size,forExport,opt={}){
   /* 數字粗細：特粗另加外框，避免字型沒有特粗體 */
   const digit=store.weight==="normal"?'font-weight="400"':store.weight==="heavy"?`font-weight="900" stroke="#000" stroke-width="${size*.03}"`:'font-weight="700"';
   /* A4 分頁 */
-  const perPage=Math.max(1,Math.floor((A4H-96-head)/lh));
+  const perPage=Math.max(1,Math.floor((A4H-112-head)/lh));
   const pages=Math.max(1,Math.ceil(lines.length/perPage));
   const paged=opt.page!==undefined;
   const shown=paged?lines.slice(opt.page*perPage,(opt.page+1)*perPage):lines;
@@ -309,22 +314,40 @@ function draw(W,size,forExport,opt={}){
     o+=`<path d="M${a.cx} ${ay} Q${(a.cx+bx)/2} ${ay-size*.4} ${bx} ${ay}" fill="none" stroke="#000" stroke-width="${size*.055}" pointer-events="none"/>`;
   });
   o+="</g>";
-  if(paged&&pages>1)o+=T(W/2,H-28,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
-  return {svg:o+"</svg>",w:W,h:H,pages,size};
+  const teacher=(song.teacher||"").trim();
+  if(paged&&teacher)o+=`<text x="${W-M}" y="${H-52}" font-size="24" font-weight="700" text-anchor="end">製譜老師：${esc(teacher)}</text>`;
+  if(paged&&pages>1)o+=T(W/2,H-24,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
+  const pageOf={};lines.forEach((ln,li)=>ln.forEach(c=>pageOf[c.i]=Math.floor(li/perPage)));
+  return {svg:o+"</svg>",w:W,h:H,pages,size,pageOf};
 }
 
+let pg=0,pageInfo={pages:1,pageOf:{}};
 function render(){
   const cw=Math.max($("#paper").clientWidth,280);
-  /* 手機畫面太窄時，編輯畫面自動換行，預覽與存檔仍照所選小節數 */
-  const per=cw<560?0:+song.per;
-  const p0=draw(per?A4W:cw,store.size,false,{per});
-  $("#paper").innerHTML=p0.svg;
-  if(per){const v=$("#paper svg");v.style.width="100%";v.style.height="auto"}
+  /* 編輯畫面也分 A4 頁；手機太窄時自動換行 */
+  const narrow=cw<560, per=narrow?0:+song.per, W=narrow?cw:A4W;
+  const target=playIdx>=0?playIdx:sel;
+  let p=draw(W,store.size,false,{per,page:0});
+  pg=Math.min(p.pageOf[target]||0,p.pages-1);
+  if(pg)p=draw(W,store.size,false,{per,page:pg});
+  pageInfo=p;
+  $("#paper").innerHTML=p.svg;
+  const v=$("#paper svg");v.style.width="100%";v.style.height="auto";
+  $("#pageNo").textContent=`第 ${pg+1} 頁／共 ${p.pages} 頁`;
+  $("#pgPrev").disabled=pg===0;$("#pgNext").disabled=pg>=p.pages-1;
   $("#warn").textContent=checkBars();
-  /* 小螢幕譜紙可捲動，讓框起來的音保持看得到 */
-  const p=$("#paper"),r=p.querySelector("rect[stroke]");
-  if(r){const k=per?cw/A4W:1,y=+r.getAttribute("y")*k,h=+r.getAttribute("height")*k;
-    if(y<p.scrollTop)p.scrollTop=y;else if(y+h>p.scrollTop+p.clientHeight)p.scrollTop=y+h-p.clientHeight}
+  /* 譜紙可捲動，讓框起來的音保持看得到 */
+  const box=$("#paper"),r=box.querySelector("rect[stroke]");
+  if(r){const a=r.getBoundingClientRect(),b=box.getBoundingClientRect();
+    if(a.top<b.top)box.scrollTop-=b.top-a.top+8;else if(a.bottom>b.bottom)box.scrollTop+=a.bottom-b.bottom+8}
+  else box.scrollTop=0;
+}
+/* 翻頁：框框移到那一頁的最後一個音，接著打就寫在那一頁 */
+function turn(d){
+  stop();const k=pg+d;if(k<0||k>=pageInfo.pages)return;
+  const on=Object.keys(pageInfo.pageOf).map(Number).filter(i=>pageInfo.pageOf[i]===k);
+  if(!on.length)return;
+  sel=Math.max(...on);render();say(`翻到第 ${k+1} 頁`);
 }
 function refresh(msg){save();render();if(msg!==undefined)say(msg)}
 
@@ -446,8 +469,8 @@ function songList(){
     r.append(a,d);$("#list").append(r);
   });
 }
-function blank(){return {id:uid(),title:"",key:"C",meter:"4/4",tempo:"84",per:"4",items:[]}}
-function syncFields(){if(song.per===undefined)song.per="4";["title","key","meter","tempo","per"].forEach(k=>$("#"+k).value=song[k]);
+function blank(){return {id:uid(),teacher:store.teacher||"",title:"",key:"C",meter:"4/4",tempo:"84",per:"4",items:[]}}
+function syncFields(){if(song.per===undefined)song.per="4";if(song.teacher===undefined)song.teacher=store.teacher||"";["title","key","meter","tempo","per","teacher"].forEach(k=>$("#"+k).value=song[k]);
   $("#lyrics").value=song.items.filter(i=>i.t==="n"&&i.d).map(i=>i.ly||"_").join("").replace(/_+$/,"")}
 
 /* 歌詞：中文一字一音；英文以空格分開 */
@@ -521,7 +544,7 @@ $("#nums").innerHTML=[1,2,3,4,5,6,7,0].map(d=>`<button class="num main" data-n="
 $("#nums").onclick=e=>{const b=e.target.closest("[data-n]");if(b)insert(note(+b.dataset.n),"加了 "+b.dataset.n)};
 document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>modify(b.dataset.m));
 document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>insert({t:b.dataset.add},"加好了"));
-["title","key","meter","tempo","per"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;refresh()}));
+["title","key","meter","tempo","per","teacher"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;if(k==="teacher")store.teacher=e.target.value;refresh()}));
 $("#weight").value=store.weight||"bold";
 $("#weight").onchange=e=>{store.weight=e.target.value;refresh("數字粗細改好了")};
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
@@ -530,8 +553,17 @@ $("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四�
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
 $("#play").onclick=play;$("#png").onclick=()=>saveFile(makePNG,".png");$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
 $("#print").onclick=()=>{stop();window.print()};
-$("#preview").onclick=()=>{stop();const list=a4Pages();
-  $("#pvPaper").innerHTML=(list[0].size<26?'<p style="color:#8a4b00;background:#fff;margin:0;padding:8px;font-weight:700">這首歌每小節的音較多，字變小了。可以改成每行較少小節。</p>':"")+list.map(p=>p.svg).join("");$("#pv").showModal()};
+let pvList=[],pvPage=0;
+function showPv(k){
+  pvPage=Math.max(0,Math.min(pvList.length-1,k));
+  $("#pvPaper").innerHTML=(pvList[0].size<26?'<p style="color:#8a4b00;background:#fff;margin:0;padding:8px;font-weight:700">這首歌每小節的音較多，字變小了。可以改成每行較少小節。</p>':"")+pvList[pvPage].svg;
+  $("#pvNo").textContent=`第 ${pvPage+1} 頁／共 ${pvList.length} 頁`;
+  $("#pvPrev").disabled=pvPage===0;$("#pvNext").disabled=pvPage===pvList.length-1;
+  $("#pv").scrollTop=0;
+}
+$("#preview").onclick=()=>{stop();pvList=a4Pages();$("#pv").showModal();showPv(0)};
+$("#pvPrev").onclick=()=>showPv(pvPage-1);$("#pvNext").onclick=()=>showPv(pvPage+1);
+$("#pgPrev").onclick=()=>turn(-1);$("#pgNext").onclick=()=>turn(1);
 $("#pvClose").onclick=()=>$("#pv").close();
 $("#new").onclick=()=>{const s=blank();store.songs.unshift(s);open(s);say("新歌開好了，舊的歌在「我的歌曲」裡");$("#title").focus()};
 $("#bigger").onclick=()=>{store.size=Math.min(68,store.size+6);refresh("譜字大小："+store.size)};
