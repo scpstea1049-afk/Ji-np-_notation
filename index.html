@@ -43,10 +43,12 @@ label{display:block;font-weight:700}
 details summary{font-weight:700;min-height:48px;cursor:pointer;font-size:1.1rem}
 dialog{background:var(--card);color:var(--fg);border:3px solid var(--line);border-radius:14px;max-width:min(92vw,520px);font-size:1.1rem}
 dialog#pv{width:96vw;max-width:1000px;max-height:94vh;padding:12px}
-#pvPaper{background:#fff;border-radius:6px}#pvPaper svg{display:block;width:100%;height:auto}
+#pvPaper{background:#fff;border-radius:6px}#pvPaper svg{display:block;width:100%;height:auto;border:1px solid #888;margin-bottom:12px}
+#printArea{display:none}
 #pvClose{position:sticky;top:0;width:100%;margin-bottom:8px}
 dialog::backdrop{background:rgba(0,0,0,.55)}
-@media print{body{background:#fff;padding:0}header,.side,.tools,#status,#warn{display:none!important}.wrap{display:block}.card{padding:0;margin:0;background:#fff}#paper{border:0;max-height:none;overflow:visible}}
+@page{size:A4;margin:0}
+@media print{body{background:#fff;padding:0}body>*:not(#printArea){display:none!important}#printArea{display:block}#printArea svg{display:block;width:210mm;height:296mm;break-after:page}#printArea svg:last-child{break-after:auto}}
 </style>
 
 <header>
@@ -65,6 +67,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <div><label for="key">調號</label><select id="key"></select></div>
       <div><label for="meter">拍號</label><select id="meter"></select></div>
       <div><label for="tempo">速度</label><select id="tempo"><option value="60">慢</option><option value="84">中</option><option value="112">快</option></select></div>
+      <div><label for="per">每行幾小節</label><select id="per"><option value="4">4 小節</option><option value="3">3 小節</option><option value="2">2 小節</option><option value="0">自動</option></select></div>
     </div>
     <div class="card">
       <div id="paper" aria-label="簡譜預覽，點音符可以修改"></div>
@@ -74,6 +77,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
         <button class="main" id="play">▶ 試聽</button>
         <button id="preview">🔍 預覽樂譜</button>
         <button id="print">列印</button>
+        <button id="pdf">存成 A4 PDF</button>
         <button id="png">存成圖片</button>
         <button id="songs">我的歌曲</button>
         <button id="new">寫新歌</button>
@@ -132,6 +136,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 
 <dialog id="pv"><button class="main" id="pvClose">✕ 關閉預覽，繼續修改</button><div id="pvPaper"></div></dialog>
 
+<div id="printArea"></div>
+
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
@@ -149,7 +155,7 @@ function sample(){
     n.push(c==="|"?{t:"bar"}:c==="-"?{t:"d"}:note(+c,{ly:NAMES[c-1]}));
   });
   n.push({t:"end"});
-  return {id:uid(),title:"小星星（範例）",key:"C",meter:"4/4",tempo:"84",items:n};
+  return {id:uid(),title:"小星星（範例）",key:"C",meter:"4/4",tempo:"84",per:"4",items:n};
 }
 
 let store={songs:[],cur:null,size:44};
@@ -183,40 +189,67 @@ function checkBars(){
 }
 
 /* 畫譜：螢幕、列印、圖片共用 */
-function draw(W,size,forExport){
-  const w=it=>it.t==="n"?size*(it.u?1.0:1.3)+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*1.15:it.t==="br"?size*.5:size*.75;
-  const widthOf=it=>Math.max(w(it),it.ly?[...it.ly].reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.55),0)*size*.62+8:0);
-  const M=16, avail=W-M*2;
-  /* 以小節為單位換行 */
-  const groups=[[]];
+const A4W=794,A4H=1123;
+function draw(W,size,forExport,opt={}){
+  const per=opt.per||0;
+  const w=it=>it.t==="n"?size*(it.u?(per?.8:1.0):(per?1.0:1.3))+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*(per?.9:1.15):it.t==="br"?size*.5:size*(per?.5:.75);
+  const widthOf=it=>Math.max(w(it),it.ly?[...it.ly].reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.55),0)*size*.62+(per?4:8):0);
+  const M=W===A4W?36:16, avail=W-M*2;
+  /* 以小節為單位換行；只有線條沒有音的段落併入鄰近小節 */
+  const measures=[];let cur=[],has=false;
   song.items.forEach((it,i)=>{
-    groups[groups.length-1].push(i);
-    if(isBar(it)||it.t==="br")groups.push([]);
+    cur.push(i);if(beats(it))has=true;
+    if(it.t==="br"){
+      if(has)measures.push({g:cur,br:true});
+      else if(measures.length){const m=measures[measures.length-1];m.g.push(...cur);m.br=true}
+      else measures.push({g:cur,br:true});
+      cur=[];has=false;
+    }else if(isBar(it)&&has){measures.push({g:cur});cur=[];has=false}
   });
-  const lines=[[]];let x=0;
-  groups.forEach(g=>{
-    const gw=g.reduce((s,i)=>s+widthOf(song.items[i]),0);
-    if(x>0&&x+gw>avail){lines.push([]);x=0}
-    g.forEach(i=>{
-      const iw=widthOf(song.items[i]);
-      if(x>0&&x+iw>avail){lines.push([]);x=0}
+  if(cur.length){
+    if(!has&&measures.length&&!measures[measures.length-1].br)measures[measures.length-1].g.push(...cur);
+    else measures.push({g:cur});
+  }
+  const natural=g=>g.reduce((s,i)=>s+widthOf(song.items[i]),0);
+  const col=per?avail/per:avail;
+  /* 固定小節數時，字太擠就整首一起縮小 */
+  if(per)while(size>12&&measures.some(m=>natural(m.g)>col))size-=1;
+  const lines=[[]];let x=0,n=0;
+  const newLine=()=>{lines.push([]);x=0;n=0};
+  measures.forEach(m=>{
+    const nat=natural(m.g);
+    if(per?n>=per:(x>0&&x+nat>avail))newLine();
+    const free=m.g.filter(i=>!isBar(song.items[i]));
+    const extra=per&&free.length?Math.max(col-nat,0)/free.length:0;
+    m.g.forEach(i=>{
+      const iw=widthOf(song.items[i])+(isBar(song.items[i])?0:extra);
+      if(!per&&x>0&&x+iw>avail)newLine();
       lines[lines.length-1].push({i,x:M+x,w:iw});x+=iw;
-      if(song.items[i].t==="br"){lines.push([]);x=0}
     });
+    n++;
+    if(per)x=n*col;
+    if(m.br)newLine();
   });
+  if(lines.length>1&&!lines[lines.length-1].length&&opt.page!==undefined)lines.pop();
   const head=size*2.5, lh=size*2.9;
-  const H=head+Math.max(lines.length,1)*lh+16;
+  /* A4 分頁 */
+  const perPage=Math.max(1,Math.floor((A4H-96-head)/lh));
+  const pages=Math.max(1,Math.ceil(lines.length/perPage));
+  const paged=opt.page!==undefined;
+  const shown=paged?lines.slice(opt.page*perPage,(opt.page+1)*perPage):lines;
+  const top=paged?32:0;
+  const H=paged?A4H:head+Math.max(lines.length,1)*lh+16;
   const T=(x,y,s,fs,extra="")=>`<text x="${x}" y="${y}" font-size="${fs}" text-anchor="middle" ${extra}>${esc(s)}</text>`;
   const L=(x1,y1,x2,y2,sw=2.5)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#000" stroke-width="${sw}"/>`;
   const C=(x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#000"/>`;
-  let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="#000" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif"><rect width="${W}" height="${H}" fill="#fff"/>`;
+  let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="#000" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif"><rect width="${W}" height="${H}" fill="#fff"/><g transform="translate(0 ${top})">`;
   o+=T(W/2,size*1.05,song.title||"（未命名）",Math.min(size*.95,W/Math.max([...(song.title||"")].length,8)*.95),'font-weight="700"');
   o+=`<text x="${M}" y="${size*1.95}" font-size="${size*.55}" font-weight="700">1=${esc(song.key)}　${esc(song.meter)}</text>`;
   /* 拍位置，用來連接底線 */
   let pos=0;const at=song.items.map(it=>{if(isBar(it)){pos=0;return 0}const p=pos;pos+=beats(it);return p});
   const unit=song.meter==="6/8"?1.5:1;
   const where={};
-  lines.forEach((ln,li)=>{
+  shown.forEach((ln,li)=>{
     const y=head+li*lh+size*1.35;
     ln.forEach(c=>{
       const it=song.items[c.i], cx=c.x+c.w/2; where[c.i]={cx,y,li};
@@ -272,16 +305,22 @@ function draw(W,size,forExport){
     const bx=b&&b.li===a.li?b.cx:Math.min(a.cx+size,W-4);
     o+=`<path d="M${a.cx} ${ay} Q${(a.cx+bx)/2} ${ay-size*.4} ${bx} ${ay}" fill="none" stroke="#000" stroke-width="${size*.055}" pointer-events="none"/>`;
   });
-  return {svg:o+"</svg>",w:W,h:H};
+  o+="</g>";
+  if(paged&&pages>1)o+=T(W/2,H-28,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
+  return {svg:o+"</svg>",w:W,h:H,pages,size};
 }
 
 function render(){
-  const W=Math.max($("#paper").clientWidth,280);
-  $("#paper").innerHTML=draw(W,store.size,false).svg;
+  const cw=Math.max($("#paper").clientWidth,280);
+  /* 手機畫面太窄時，編輯畫面自動換行，預覽與存檔仍照所選小節數 */
+  const per=cw<560?0:+song.per;
+  const p0=draw(per?A4W:cw,store.size,false,{per});
+  $("#paper").innerHTML=p0.svg;
+  if(per){const v=$("#paper svg");v.style.width="100%";v.style.height="auto"}
   $("#warn").textContent=checkBars();
   /* 小螢幕譜紙可捲動，讓框起來的音保持看得到 */
   const p=$("#paper"),r=p.querySelector("rect[stroke]");
-  if(r){const y=+r.getAttribute("y"),h=+r.getAttribute("height");
+  if(r){const k=per?cw/A4W:1,y=+r.getAttribute("y")*k,h=+r.getAttribute("height")*k;
     if(y<p.scrollTop)p.scrollTop=y;else if(y+h>p.scrollTop+p.clientHeight)p.scrollTop=y+h-p.clientHeight}
 }
 function refresh(msg){save();render();if(msg!==undefined)say(msg)}
@@ -404,8 +443,8 @@ function songList(){
     r.append(a,d);$("#list").append(r);
   });
 }
-function blank(){return {id:uid(),title:"",key:"C",meter:"4/4",tempo:"84",items:[]}}
-function syncFields(){["title","key","meter","tempo"].forEach(k=>$("#"+k).value=song[k]);
+function blank(){return {id:uid(),title:"",key:"C",meter:"4/4",tempo:"84",per:"4",items:[]}}
+function syncFields(){if(song.per===undefined)song.per="4";["title","key","meter","tempo","per"].forEach(k=>$("#"+k).value=song[k]);
   $("#lyrics").value=song.items.filter(i=>i.t==="n"&&i.d).map(i=>i.ly||"_").join("").replace(/_+$/,"")}
 
 /* 歌詞：中文一字一音；英文以空格分開 */
@@ -419,26 +458,57 @@ function fill(){
 /* 存圖片 */
 let downloads=null;
 const inViewer=!!window.claude;
-function makePNG(){
+/* A4 分頁：預覽、列印、存檔共用 */
+function a4Pages(){
+  const o={per:+song.per,page:0},first=draw(A4W,store.size,true,o),list=[first];
+  for(let k=1;k<first.pages;k++)list.push(draw(A4W,store.size,true,{per:o.per,page:k}));
+  return list;
+}
+function toCanvas(p){
   return new Promise((ok,bad)=>{
-    const p=draw(1000,56,true),img=new Image();
+    const img=new Image();
     img.onload=()=>{const c=document.createElement("canvas");c.width=p.w*2;c.height=p.h*2;
-      const g=c.getContext("2d");g.scale(2,2);g.drawImage(img,0,0);c.toBlob(b=>b?ok(b):bad(),"image/png")};
+      const g=c.getContext("2d");g.scale(2,2);g.drawImage(img,0,0);ok(c)};
     img.onerror=bad;img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(p.svg);
   });
 }
-async function savePNG(){
+async function makePNG(){
+  const cs=[];for(const p of a4Pages())cs.push(await toCanvas(p));
+  const c=document.createElement("canvas");c.width=cs[0].width;c.height=cs[0].height*cs.length;
+  cs.forEach((x,k)=>c.getContext("2d").drawImage(x,0,k*cs[0].height));
+  return new Promise((ok,bad)=>c.toBlob(b=>b?ok(b):bad(),"image/png"));
+}
+async function makePDF(){
+  const imgs=[];
+  for(const p of a4Pages()){const c=await toCanvas(p);imgs.push({w:c.width,h:c.height,d:atob(c.toDataURL("image/jpeg",.92).split(",")[1])})}
+  let out="%PDF-1.4\n";const off=[];
+  const obj=(id,body)=>{off[id]=out.length;out+=`${id} 0 obj\n${body}\nendobj\n`};
+  const stream=(dict,data)=>`<<${dict}/Length ${data.length}>>\nstream\n${data}\nendstream`;
+  obj(1,"<</Type/Catalog/Pages 2 0 R>>");
+  obj(2,`<</Type/Pages/Count ${imgs.length}/Kids[${imgs.map((_,k)=>`${3+k*3} 0 R`).join(" ")}]>>`);
+  imgs.forEach((m,k)=>{const id=3+k*3;
+    obj(id,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Resources<</XObject<</I ${id+2} 0 R>>>>/Contents ${id+1} 0 R>>`);
+    obj(id+1,stream("","q 595.28 0 0 841.89 0 0 cm /I Do Q"));
+    obj(id+2,stream(`/Type/XObject/Subtype/Image/Width ${m.w}/Height ${m.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode`,m.d));
+  });
+  const xref=out.length,n=off.length;
+  out+=`xref\n0 ${n}\n0000000000 65535 f \n`;
+  for(let i=1;i<n;i++)out+=String(off[i]).padStart(10,"0")+" 00000 n \n";
+  out+=`trailer\n<</Size ${n}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  return new Blob([Uint8Array.from(out,ch=>ch.charCodeAt(0))],{type:"application/pdf"});
+}
+async function saveFile(make,ext){
   try{
-    const blob=await makePNG(),name=(song.title||"簡譜").replace(/[\\/:*?"<>|]/g,"")+".png";
+    const blob=await make(),name=(song.title||"簡譜").replace(/[\\/:*?"<>|]/g,"")+ext;
     if(downloads){await downloads.save({filename:name,data:blob})}
     else{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-    say("圖片存好了，可以打開圖片來列印或傳給朋友");
-  }catch(e){say("圖片沒有存成功。可以改用手機截圖")}
+    say("檔案存好了，可以打開來列印或傳給朋友");
+  }catch(e){say("檔案沒有存成功，請再按一次")}
 }
 if(inViewer){
   /* 網頁預覽環境不能直接列印，改用圖片 */
-  $("#print").hidden=true;$("#png").hidden=true;
-  window.claude.use("downloads").then(d=>{downloads=d;$("#png").hidden=!d});
+  $("#print").hidden=true;$("#png").hidden=true;$("#pdf").hidden=true;
+  window.claude.use("downloads").then(d=>{downloads=d;$("#png").hidden=!d;$("#pdf").hidden=!d});
 }
 
 /* 介面 */
@@ -448,14 +518,15 @@ $("#nums").innerHTML=[1,2,3,4,5,6,7,0].map(d=>`<button class="num main" data-n="
 $("#nums").onclick=e=>{const b=e.target.closest("[data-n]");if(b)insert(note(+b.dataset.n),"加了 "+b.dataset.n)};
 document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>modify(b.dataset.m));
 document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>insert({t:b.dataset.add},"加好了"));
-["title","key","meter","tempo"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;refresh()}));
+["title","key","meter","tempo","per"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;refresh()}));
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
 document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
 $("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
-$("#play").onclick=play;$("#png").onclick=savePNG;$("#fill").onclick=fill;$("#songs").onclick=songList;
-$("#print").onclick=()=>{stop();const k=sel;sel=-1;render();window.print();sel=k;render()};
-$("#preview").onclick=()=>{stop();const W=Math.max(360,Math.min(900,window.innerWidth-60));$("#pvPaper").innerHTML=draw(W,Math.max(44,store.size),true).svg;$("#pv").showModal()};
+$("#play").onclick=play;$("#png").onclick=()=>saveFile(makePNG,".png");$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
+$("#print").onclick=()=>{stop();window.print()};
+$("#preview").onclick=()=>{stop();const list=a4Pages();
+  $("#pvPaper").innerHTML=(list[0].size<26?'<p style="color:#8a4b00;background:#fff;margin:0;padding:8px;font-weight:700">這首歌每小節的音較多，字變小了。可以改成每行較少小節。</p>':"")+list.map(p=>p.svg).join("");$("#pv").showModal()};
 $("#pvClose").onclick=()=>$("#pv").close();
 $("#new").onclick=()=>{const s=blank();store.songs.unshift(s);open(s);say("新歌開好了，舊的歌在「我的歌曲」裡");$("#title").focus()};
 $("#bigger").onclick=()=>{store.size=Math.min(68,store.size+6);refresh("譜字大小："+store.size)};
@@ -471,8 +542,7 @@ document.addEventListener("keydown",e=>{
   else if(e.key==="-")modify("dash");
 });
 let rw=0;new ResizeObserver(()=>{const w=$("#paper").clientWidth;if(w!==rw){rw=w;render()}}).observe($("#paper"));
-window.addEventListener("beforeprint",()=>{$("#paper").innerHTML=draw(720,Math.max(52,store.size),true).svg});
-window.addEventListener("afterprint",render);
+window.addEventListener("beforeprint",()=>{$("#printArea").innerHTML=a4Pages().map(p=>p.svg).join("")});
 syncFields();render();say("點譜上的音符可以修改。");
 </script>
 </body>
