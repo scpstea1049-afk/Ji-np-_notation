@@ -68,6 +68,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <div><label for="meter">拍號</label><select id="meter"></select></div>
       <div><label for="tempo">速度</label><select id="tempo"><option value="60">慢</option><option value="84">中</option><option value="112">快</option></select></div>
       <div><label for="per">每行幾小節</label><select id="per"><option value="4">4 小節</option><option value="3">3 小節</option><option value="2">2 小節</option><option value="0">自動</option></select></div>
+      <div><label for="weight">數字粗細</label><select id="weight"><option value="normal">一般</option><option value="bold">加粗</option><option value="heavy">特粗</option></select></div>
     </div>
     <div class="card">
       <div id="paper" aria-label="簡譜預覽，點音符可以修改"></div>
@@ -232,6 +233,8 @@ function draw(W,size,forExport,opt={}){
   });
   if(lines.length>1&&!lines[lines.length-1].length&&opt.page!==undefined)lines.pop();
   const head=size*2.5, lh=size*2.9;
+  /* 數字粗細：特粗另加外框，避免字型沒有特粗體 */
+  const digit=store.weight==="normal"?'font-weight="400"':store.weight==="heavy"?`font-weight="900" stroke="#000" stroke-width="${size*.03}"`:'font-weight="700"';
   /* A4 分頁 */
   const perPage=Math.max(1,Math.floor((A4H-96-head)/lh));
   const pages=Math.max(1,Math.ceil(lines.length/perPage));
@@ -256,7 +259,7 @@ function draw(W,size,forExport,opt={}){
       if(!forExport&&(c.i===sel||c.i===playIdx))
         o+=`<rect x="${c.x+1}" y="${y-size*1.35}" width="${c.w-2}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
       if(it.t==="n"){
-        o+=T(cx,y,it.d,size,'font-weight="700"');
+        o+=T(cx,y,it.d,size,digit);
         if(it.acc)o+=T(cx-size*.48,y-size*.25,it.acc,size*.55,'font-weight="700"');
         if(it.dot)o+=C(cx+size*.5,y-size*.33,size*.08);
         if(it.dot===2)o+=C(cx+size*.74,y-size*.33,size*.08);
@@ -519,6 +522,8 @@ $("#nums").onclick=e=>{const b=e.target.closest("[data-n]");if(b)insert(note(+b.
 document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>modify(b.dataset.m));
 document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>insert({t:b.dataset.add},"加好了"));
 ["title","key","meter","tempo","per"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;refresh()}));
+$("#weight").value=store.weight||"bold";
+$("#weight").onchange=e=>{store.weight=e.target.value;refresh("數字粗細改好了")};
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
 document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
 $("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
