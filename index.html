@@ -201,12 +201,15 @@ function checkBars(){
 const A4W=794,A4H=1123;
 function draw(W,size,forExport,opt={}){
   const per=opt.per||0;
-  const w=it=>it.t==="n"?size*(it.u?(per?.8:1.0):(per?1.0:1.3))+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*(per?.9:1.15):it.t==="br"?size*.5:size*(per?.5:.75);
+  const w=it=>it.t==="n"?size*(it.u?(per?.8:1.0):(per?1.0:1.3))+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*(per?.9:1.15):it.t==="br"?0:size*(per?.5:.75);
   const widthOf=it=>Math.max(w(it),it.ly?[...it.ly].reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.55),0)*size*.62+(per?4:8):0);
   const M=W===A4W?36:16, avail=W-M*2;
   /* 以小節為單位換行；只有線條沒有音的段落併入鄰近小節 */
   const measures=[];let cur=[],has=false;
   song.items.forEach((it,i)=>{
+    /* 先按換行再按小節線時，線仍畫在上一行的尾端 */
+    const prev=measures[measures.length-1];
+    if(isBar(it)&&it.t!=="rs"&&!cur.length&&prev&&prev.br){prev.g.splice(prev.g.length-1,0,i);return}
     cur.push(i);if(beats(it))has=true;
     if(it.t==="br"){
       if(has)measures.push({g:cur,br:true});
@@ -234,12 +237,14 @@ function draw(W,size,forExport,opt={}){
   measures.forEach(m=>{
     const nat=natural(m.g);
     if(per?n>=per:(x>0&&x+nat>avail))newLine();
-    const free=m.g.filter(i=>!isBar(song.items[i]));
+    const free=m.g.filter(i=>!isBar(song.items[i])&&song.items[i].t!=="br");
     const extra=per&&free.length?Math.max(col-nat,0)/free.length:0;
     m.g.forEach(i=>{
-      const iw=widthOf(song.items[i])+(isBar(song.items[i])?0:extra);
+      const t=song.items[i].t, own=widthOf(song.items[i]), add=isBar(song.items[i])||t==="br"?0:extra;
+      const iw=own+add;
       if(!per&&x>0&&x+iw>avail)newLine();
-      lines[lines.length-1].push({i,x:M+x,w:iw});x+=iw;
+      /* 音靠左排，讓每行、每小節的開頭上下對齊 */
+      lines[lines.length-1].push({i,x:M+x,w:iw,cx:M+x+Math.min(add/2,size*.25)+own/2});x+=iw;
     });
     n++;
     if(per)x=n*col;
@@ -274,9 +279,9 @@ function draw(W,size,forExport,opt={}){
       if(numAt[c.i]&&(mode==="all"||(mode==="line"&&c===firstNum)))
         var label=`<text x="${c.x+2}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" pointer-events="none">${numAt[c.i]}</text>`;
       else var label="";
-      const it=song.items[c.i], cx=c.x+c.w/2; where[c.i]={cx,y,li};
+      const it=song.items[c.i], cx=c.cx, br=it.t==="br", bx0=br?c.x-size*.1:c.x, bw=br?size*.6:c.w; where[c.i]={cx,y,li};
       if(!forExport&&(c.i===sel||c.i===playIdx))
-        o+=`<rect x="${c.x+1}" y="${y-size*1.35}" width="${c.w-2}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
+        o+=`<rect x="${bx0+1}" y="${y-size*1.35}" width="${bw-2}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
       if(it.t==="n"){
         o+=T(cx,y,it.d,size,digit);
         if(it.acc)o+=T(cx-size*.48,y-size*.25,it.acc,size*.55,'font-weight="700"');
@@ -286,7 +291,7 @@ function draw(W,size,forExport,opt={}){
           const uy=y+size*.1+k*size*.13;
           let x1=cx-size*.34,x2=cx+size*.34;
           const nx=ln.find(d=>d.i===c.i+1), n=song.items[c.i+1];
-          if(nx&&n.t==="n"&&n.u>=k&&n.tri===it.tri&&Math.floor(at[c.i]/unit+.001)===Math.floor(at[c.i+1]/unit+.001))x2=nx.x+nx.w/2-size*.34;
+          if(nx&&n.t==="n"&&n.u>=k&&n.tri===it.tri&&Math.floor(at[c.i]/unit+.001)===Math.floor(at[c.i+1]/unit+.001))x2=nx.cx-size*.34;
           o+=L(x1,uy,x2,uy,size*.065);
         }
         for(let k=0;k<Math.abs(it.oct);k++){
@@ -297,7 +302,7 @@ function draw(W,size,forExport,opt={}){
       }else if(it.t==="d"){
         o+=L(cx-size*.28,y-size*.33,cx+size*.28,y-size*.33,size*.09);
       }else if(it.t==="br"){
-        if(!forExport)o+=T(cx,y,"↵",size*.5,'fill="#777"');
+        if(!forExport)o+=T(c.x+size*.2,y,"↵",size*.5,'fill="#777"');
       }else{
         const t=y-size*.85,b=y+size*.15,thin=size*.06,thick=size*.16;
         if(it.t==="bar")o+=L(cx,t,cx,b,thin);
@@ -306,7 +311,7 @@ function draw(W,size,forExport,opt={}){
         if(it.t==="re")o+=L(cx+size*.22,t,cx+size*.22,b,thick)+L(cx+size*.04,t,cx+size*.04,b,thin)+C(cx-size*.18,y-size*.5,size*.07)+C(cx-size*.18,y-size*.2,size*.07);
       }
       o+=label;
-      if(!forExport)o+=`<rect data-i="${c.i}" x="${c.x}" y="${y-size*1.35}" width="${c.w}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
+      if(!forExport)o+=`<rect data-i="${c.i}" x="${bx0}" y="${y-size*1.35}" width="${bw}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
     });
   });
   /* 三連音：上方括線加 3 */
