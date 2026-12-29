@@ -89,14 +89,20 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <div class="grid c3">
         <button data-m="up">高音<br>上加點</button>
         <button data-m="down">低音<br>下加點</button>
-        <button data-m="dot">附點<br>多半拍</button>
+        <button data-m="dot">附點<br>加長一半</button>
         <button data-m="u1">半拍<br>一條底線</button>
         <button data-m="u2">¼拍<br>兩條底線</button>
+        <button data-m="ddot">複附點<br>兩個點</button>
         <button data-m="tie">連音線<br>接下一音</button>
         <button data-m="sharp">♯ 升</button>
         <button data-m="flat">♭ 降</button>
         <button data-m="dash">— 延長<br>一拍</button>
       </div>
+      <div class="grid c2">
+        <button data-tri="1">三連音（一拍）<br>框起來＋前兩個</button>
+        <button data-tri="0">三連音（兩拍）<br>框起來＋前兩個</button>
+      </div>
+      <button id="rhythm" style="width:100%;margin-bottom:8px">🎵 節奏打法說明</button>
       <div class="grid c2">
         <button data-add="bar">｜ 小節線</button>
         <button data-add="br">↵ 換一行</button>
@@ -160,7 +166,7 @@ function snap(){history.push(JSON.stringify({items:song.items,sel}));if(history.
 function say(t){$("#status").textContent=t+(saveOK?"":"（這台裝置無法自動儲存，請存成圖片）")}
 
 /* 拍數（以四分音符為一拍） */
-function beats(it){if(it.t==="d")return 1;if(it.t!=="n")return 0;return (it.u===2?.25:it.u===1?.5:1)*(it.dot?1.5:1)}
+function beats(it){if(it.t==="d")return 1;if(it.t!=="n")return 0;return (it.u===2?.25:it.u===1?.5:1)*(it.dot===2?1.75:it.dot?1.5:1)*(it.tri?2/3:1)}
 const isBar=it=>["bar","rs","re","end"].includes(it.t);
 
 function checkBars(){
@@ -178,7 +184,7 @@ function checkBars(){
 
 /* 畫譜：螢幕、列印、圖片共用 */
 function draw(W,size,forExport){
-  const w=it=>it.t==="n"?size*(it.u?1.0:1.3)+(it.acc?size*.25:0)+(it.dot?size*.3:0):it.t==="d"?size*1.15:it.t==="br"?size*.5:size*.75;
+  const w=it=>it.t==="n"?size*(it.u?1.0:1.3)+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*1.15:it.t==="br"?size*.5:size*.75;
   const widthOf=it=>Math.max(w(it),it.ly?[...it.ly].reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.55),0)*size*.62+8:0);
   const M=16, avail=W-M*2;
   /* 以小節為單位換行 */
@@ -220,11 +226,12 @@ function draw(W,size,forExport){
         o+=T(cx,y,it.d,size,'font-weight="700"');
         if(it.acc)o+=T(cx-size*.48,y-size*.25,it.acc,size*.55,'font-weight="700"');
         if(it.dot)o+=C(cx+size*.5,y-size*.33,size*.08);
+        if(it.dot===2)o+=C(cx+size*.74,y-size*.33,size*.08);
         for(let k=1;k<=it.u;k++){
           const uy=y+size*.1+k*size*.13;
           let x1=cx-size*.34,x2=cx+size*.34;
           const nx=ln.find(d=>d.i===c.i+1), n=song.items[c.i+1];
-          if(nx&&n.t==="n"&&n.u>=k&&Math.floor(at[c.i]/unit+.001)===Math.floor(at[c.i+1]/unit+.001))x2=nx.x+nx.w/2-size*.34;
+          if(nx&&n.t==="n"&&n.u>=k&&n.tri===it.tri&&Math.floor(at[c.i]/unit+.001)===Math.floor(at[c.i+1]/unit+.001))x2=nx.x+nx.w/2-size*.34;
           o+=L(x1,uy,x2,uy,size*.065);
         }
         for(let k=0;k<Math.abs(it.oct);k++){
@@ -246,12 +253,22 @@ function draw(W,size,forExport){
       if(!forExport)o+=`<rect data-i="${c.i}" x="${c.x}" y="${y-size*1.35}" width="${c.w}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
     });
   });
+  /* 三連音：上方括線加 3 */
+  const tris={};song.items.forEach((it,i)=>{if(it.tri&&where[i])(tris[it.tri]=tris[it.tri]||[]).push(i)});
+  Object.values(tris).forEach(g=>{
+    const li=where[g[0]].li, same=g.filter(i=>where[i].li===li);
+    const x1=where[same[0]].cx-size*.3, x2=where[same[same.length-1]].cx+size*.3, m=(x1+x2)/2;
+    const top=Math.max(...same.map(i=>Math.max(song.items[i].oct,0)));
+    const by=where[g[0]].y-size*(1.02+top*.22), h=size*.14, gap=size*.22;
+    o+=`<path d="M${x1} ${by+h}V${by}H${m-gap}M${m+gap} ${by}H${x2}V${by+h}" fill="none" stroke="#000" stroke-width="${size*.045}" pointer-events="none"/>`;
+    o+=T(m,by+size*.14,"3",size*.42,'font-weight="700" pointer-events="none"');
+  });
   /* 連音線 */
   song.items.forEach((it,i)=>{
     if(it.t!=="n"||!it.tie)return;
     let j=i+1;while(j<song.items.length&&song.items[j].t!=="n")j++;
     const a=where[i],b=where[j];if(!a)return;
-    const ay=a.y-size*(1.05+Math.max(it.oct,0)*.22);
+    const ay=a.y-size*(1.05+Math.max(it.oct,0)*.22+(it.tri?.3:0));
     const bx=b&&b.li===a.li?b.cx:Math.min(a.cx+size,W-4);
     o+=`<path d="M${a.cx} ${ay} Q${(a.cx+bx)/2} ${ay-size*.4} ${bx} ${ay}" fill="none" stroke="#000" stroke-width="${size*.055}" pointer-events="none"/>`;
   });
@@ -270,7 +287,11 @@ function render(){
 function refresh(msg){save();render();if(msg!==undefined)say(msg)}
 
 function insert(it,msg){
-  stop();snap();sel++;song.items.splice(sel,0,it);refresh(msg);
+  stop();snap();
+  /* 新的音不插進三連音中間 */
+  const g=song.items[sel]&&song.items[sel].tri;
+  while(g&&song.items[sel+1]&&song.items[sel+1].tri===g)sel++;
+  sel++;song.items.splice(sel,0,it);refresh(msg);
 }
 function modify(m){
   stop();
@@ -278,10 +299,12 @@ function modify(m){
   const it=song.items[sel];
   if(!it||it.t!=="n"){say("請先點一個音符，再按這個按鈕");return}
   if(it.d===0&&["up","down","sharp","flat","tie"].includes(m)){say("休止符 0 不能加高低音、升降或連音線");return}
+  if(it.tri&&["dot","ddot","u1","u2"].includes(m)){say("這是三連音，要先按三連音按鈕取消，才能改拍子");return}
   snap();
   if(m==="up")it.oct=Math.min(2,it.oct+1);
   if(m==="down")it.oct=Math.max(-2,it.oct-1);
-  if(m==="dot")it.dot=!it.dot;
+  if(m==="dot")it.dot=it.dot===true?false:true;
+  if(m==="ddot")it.dot=it.dot===2?false:2;
   if(m==="u1")it.u=it.u===1?0:1;
   if(m==="u2")it.u=it.u===2?0:2;
   if(m==="tie")it.tie=!it.tie;
@@ -291,7 +314,15 @@ function modify(m){
 }
 function del(){
   stop();if(sel<0){say("沒有可以刪除的東西");return}
-  snap();song.items.splice(sel,1);sel=Math.max(sel-1,song.items.length?0:-1);refresh("刪掉了。按「復原」可以拿回來");
+  snap();const g=song.items[sel].tri;song.items.splice(sel,1);
+  if(g)song.items.forEach(x=>{if(x.tri===g)delete x.tri});sel=Math.max(sel-1,song.items.length?0:-1);refresh("刪掉了。按「復原」可以拿回來");
+}
+function triplet(u){
+  stop();const it=song.items[sel];
+  if(it&&it.tri){const g=it.tri;snap();song.items.forEach(x=>{if(x.tri===g)delete x.tri});refresh("取消三連音了");return}
+  const three=song.items.slice(Math.max(sel-2,0),sel+1);
+  if(three.length<3||!three.every(x=>x.t==="n"&&!x.tri)){say("請先連續打三個音，框在第三個音，再按三連音");return}
+  snap();const g=uid();three.forEach(x=>{x.tri=g;x.u=u;x.dot=false});refresh("三連音做好了");
 }
 function undo(){
   stop();const h=history.pop();if(!h){say("沒有可以復原的步驟");return}
@@ -419,6 +450,8 @@ document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>modify(b.dataset.
 document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>insert({t:b.dataset.add},"加好了"));
 ["title","key","meter","tempo"].forEach(k=>$("#"+k).addEventListener("input",e=>{stop();song[k]=e.target.value;refresh()}));
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
+document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
+$("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
 $("#play").onclick=play;$("#png").onclick=savePNG;$("#fill").onclick=fill;$("#songs").onclick=songList;
 $("#print").onclick=()=>{stop();const k=sel;sel=-1;render();window.print();sel=k;render()};
