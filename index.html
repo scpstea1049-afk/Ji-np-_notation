@@ -228,20 +228,27 @@ function draw(W,size,forExport,opt={}){
   const natural=g=>g.reduce((s,i)=>s+widthOf(song.items[i]),0);
   const col=per?avail/per:avail;
   /* 固定小節數時，字太擠就整首一起縮小 */
-  if(per)while(size>12&&measures.some(m=>natural(m.g)>col))size-=1;
+  if(per)while(size>12&&measures.some(m=>natural(m.g)+size*.5>col))size-=1;
   const lines=[[]];let x=0,n=0;
   const newLine=()=>{lines.push([]);x=0;n=0};
-  measures.forEach(m=>{
-    const nat=natural(m.g);
+  const opens=i=>["bar","rs"].includes(song.items[i].t);
+  measures.forEach((m,mi)=>{
+    let lead=opens(m.g[0])?0:size*.5;
+    const nat=natural(m.g)+lead;
     if(per?n>=per:(x>0&&x+nat>avail))newLine();
     const free=m.g.filter(i=>!isBar(song.items[i])&&song.items[i].t!=="br");
-    const extra=per&&free.length?Math.max(col-nat,0)/free.length:0;
+    if(lines[lines.length-1].length)lead=0;
+    /* 每行開頭自動補一條小節線 */
+    if(lead){lines[lines.length-1].push({i:-1,x:M+x,w:lead,cx:M+x+lead/2});x+=lead}
+    /* 還沒打完的最後一小節不撐開 */
+    const open=mi===measures.length-1&&!m.br&&!isBar(song.items[m.g[m.g.length-1]]);
+    const extra=per&&!open&&free.length?Math.max(col-natural(m.g)-lead,0)/free.length:0;
     m.g.forEach(i=>{
       const t=song.items[i].t, own=widthOf(song.items[i]), add=isBar(song.items[i])||t==="br"?0:extra;
       const iw=own+add;
       if(!per&&x>0&&x+iw>avail)newLine();
       /* 音靠左排，讓每行、每小節的開頭上下對齊 */
-      lines[lines.length-1].push({i,x:M+x,w:iw,cx:M+x+Math.min(add/2,size*.25)+own/2});x+=iw;
+      lines[lines.length-1].push({i,own,x:M+x,w:iw,cx:M+x+Math.min(add/2,size*.25)+own/2});x+=iw;
     });
     n++;
     if(per)x=n*col;
@@ -275,12 +282,13 @@ function draw(W,size,forExport,opt={}){
     const mode=store.barNo||"all";
     const firstNum=ln.find(c=>numAt[c.i]);
     ln.forEach(c=>{
+      if(c.i<0){o+=L(c.cx,y-size*.85,c.cx,y+size*.15,size*.06);return}
       if(numAt[c.i]&&(mode==="all"||(mode==="line"&&c===firstNum)))
-        var label=`<text x="${c.x+2}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" pointer-events="none">${numAt[c.i]}</text>`;
+        var label=`<text x="${c.x+2}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" stroke="#fff" stroke-width="${size*.12}" paint-order="stroke" pointer-events="none">${numAt[c.i]}</text>`;
       else var label="";
       const it=song.items[c.i], cx=c.cx, br=it.t==="br", bx0=br?c.x-size*.1:c.x, bw=br?size*.6:c.w; where[c.i]={cx,y,li};
       if(!forExport&&(c.i===sel||c.i===playIdx))
-        o+=`<rect x="${bx0+1}" y="${y-size*1.35}" width="${bw-2}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
+        o+=`<rect x="${br?bx0+1:c.cx-Math.min(c.w,c.own+size*.2)/2}" y="${y-size*1.35}" width="${br?bw-2:Math.min(c.w,c.own+size*.2)}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
       if(it.t==="n"){
         o+=T(cx,y,it.d,size,digit);
         if(it.acc)o+=T(cx-size*.48,y-size*.25,it.acc,size*.55,'font-weight="700"');
@@ -335,7 +343,7 @@ function draw(W,size,forExport,opt={}){
   if(fresh){
     const li=lines.length-1-(paged?opt.page*perPage:0);
     if(li>=0&&li<shown.length){const y=head+li*lh+size*1.35;
-      o+=`<rect x="${M}" y="${y-size}" width="${size*6.5}" height="${size*1.5}" rx="8" fill="#d6e8ff" stroke="#0b4f9c" stroke-width="3" stroke-dasharray="8 6"/>`+T(M+size*3.25,y,"新的一行，接著打",size*.6,'font-weight="700"');}
+      o+=L(M+size*.25,y-size*.85,M+size*.25,y+size*.15,size*.06)+`<rect x="${M+size*.6}" y="${y-size}" width="${size*6.5}" height="${size*1.5}" rx="8" fill="#d6e8ff" stroke="#0b4f9c" stroke-width="3" stroke-dasharray="8 6"/>`+T(M+size*3.85,y,"新的一行，接著打",size*.6,'font-weight="700"');}
   }
   o+="</g>";
   const teacher=(song.teacher||"").trim();
