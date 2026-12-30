@@ -758,11 +758,26 @@ function toCanvas(p){
     img.onerror=bad;img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(p.svg);
   });
 }
-async function makePNG(){
-  const cs=[];for(const p of a4Pages())cs.push(await toCanvas(p));
-  const c=document.createElement("canvas");c.width=cs[0].width;c.height=cs[0].height*cs.length;
-  cs.forEach((x,k)=>c.getContext("2d").drawImage(x,0,k*cs[0].height));
+async function makePNG(p){
+  const c=await toCanvas(p);
   return new Promise((ok,bad)=>c.toBlob(b=>b?ok(b):bad(),"image/png"));
+}
+/* 圖片每一頁各存一個檔案 */
+function savePages(){
+  stop();const list=a4Pages();
+  const one=k=>saveFile(()=>makePNG(list[k]),list.length>1?`_第${k+1}頁.png`:".png");
+  if(list.length===1){one(0);return}
+  dialog(`<h2>存成圖片（共 ${list.length} 頁）</h2><p>每一頁是一張圖片。</p><div id="pageList" class="grid"></div>`,[["關閉","main"]]);
+  const btns=list.map((_,k)=>{
+    const b=document.createElement("button");b.textContent=`存第 ${k+1} 頁`;
+    b.onclick=async()=>{if(await one(k))b.textContent=`✓ 已存第 ${k+1} 頁（可再按一次）`};
+    $("#pageList").append(b);return b;
+  });
+  const all=document.createElement("button");all.textContent="全部頁面一次存";all.className="main";
+  all.onclick=async()=>{all.disabled=true;
+    for(let k=0;k<list.length;k++){if(!await one(k))break;btns[k].textContent=`✓ 已存第 ${k+1} 頁（可再按一次）`;await new Promise(f=>setTimeout(f,400))}
+    all.disabled=false};
+  $("#pageList").append(all);
 }
 async function makePDF(){
   const imgs=[];
@@ -788,8 +803,8 @@ async function saveFile(make,ext){
     const blob=await make(),name=(song.title||"簡譜").replace(/[\\/:*?"<>|]/g,"")+ext;
     if(downloads){await downloads.save({filename:name,data:blob})}
     else{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-    say("檔案存好了，可以打開來列印或傳給朋友");
-  }catch(e){say("檔案沒有存成功，請再按一次")}
+    say("檔案存好了，可以打開來列印或傳給朋友");return true;
+  }catch(e){say("檔案沒有存成功，請再按一次");return false}
 }
 if(inViewer){
   /* 網頁預覽環境不能直接列印，改用圖片 */
@@ -842,7 +857,7 @@ document.querySelectorAll("[data-volta]").forEach(b=>b.onclick=()=>setVolta(+b.d
 document.querySelectorAll("[data-mark]").forEach(b=>b.onclick=()=>setMark(b.dataset.mark));
 $("#slur").onclick=slur;
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
-$("#play").onclick=play;$("#png").onclick=()=>saveFile(makePNG,".png");$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
+$("#play").onclick=play;$("#png").onclick=savePages;$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
 $("#print").onclick=()=>{stop();window.print()};
 let pvList=[],pvPage=0;
 function showPv(k){
