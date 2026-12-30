@@ -108,12 +108,18 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
         <button data-m="sharp">♯ 升</button>
         <button data-m="flat">♭ 降</button>
         <button data-m="dash">— 延長<br>一拍</button>
+        <button id="slur">⌒ 圓滑線<br>接前一個音</button>
       </div>
       <div class="grid c2">
         <button data-tri="1">三連音（一拍）<br>框起來＋前兩個</button>
         <button data-tri="0">三連音（兩拍）<br>框起來＋前兩個</button>
       </div>
       <button id="rhythm" style="width:100%;margin-bottom:8px">🎵 節奏打法說明</button>
+      <div class="grid c2">
+        <button id="insBefore">➕ 在前面<br>插入小節</button>
+        <button id="insAfter">➕ 在後面<br>插入小節</button>
+      </div>
+      <button id="text" style="width:100%;margin-bottom:8px">✏️ 打文字（前奏、副歌、說明）</button>
       <div class="grid c2">
         <button id="copy">📋 複製<br>這一小節</button>
         <button id="paste">📄 貼上<br>小節</button>
@@ -122,10 +128,19 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
         <button data-add="bar">｜ 小節線</button>
         <button data-add="br">↵ 換一行</button>
       </div>
+      <h2>反覆記號</h2>
       <div class="grid c3">
         <button data-add="rs">‖: 反覆起</button>
         <button data-add="re">:‖ 反覆止</button>
         <button data-add="end">‖ 結束線</button>
+        <button data-add="dbl">‖ 雙小節線</button>
+        <button data-volta="1">第1遍<br>┌1.</button>
+        <button data-volta="2">第2遍<br>┌2.</button>
+        <button data-mark="dc">D.C.<br>從頭再唱</button>
+        <button data-mark="ds">D.S.<br>回到記號</button>
+        <button data-mark="fine">Fine<br>在此結束</button>
+        <button data-mark="segno">𝄋 記號<br>回到這裡</button>
+        <button data-mark="coda">⊕ 跳到<br>尾段</button>
       </div>
       <div class="grid c3">
         <button id="prev">◀ 前一個</button>
@@ -184,7 +199,7 @@ function say(t){$("#status").textContent=t+(saveOK?"":"（這台裝置無法自�
 
 /* 拍數（以四分音符為一拍） */
 function beats(it){if(it.t==="d")return 1;if(it.t!=="n")return 0;return (it.u===2?.25:it.u===1?.5:1)*(it.dot===2?1.75:it.dot?1.5:1)*(it.tri?2/3:1)}
-const isBar=it=>["bar","rs","re","end"].includes(it.t);
+const isBar=it=>["bar","rs","re","end","dbl"].includes(it.t);
 
 function checkBars(){
   const [a,b]=song.meter.split("/").map(Number), need=a*4/b;
@@ -193,9 +208,9 @@ function checkBars(){
   let sum=0,no=firstEnd>0&&head>0&&head<need-.001&&song.items.slice(firstEnd+1).some(beats)?0:1,bad=[];
   song.items.forEach(it=>{
     if(isBar(it)){
-      if(sum>0){if(sum>need+.001)bad.push(`第${no}小節多了拍`);else if(sum<need-.001&&no>1)bad.push(`第${no}小節少了拍`);no++}
+      if(sum>0){if(sum>need+.001)bad.push(`第${no}小節多了拍`);else if(sum<need-.001&&sum>1e-6&&no>1)bad.push(`第${no}小節少了拍`);no++}
       sum=0;
-    }else sum+=beats(it);
+    }else if(it.t==="slot")sum+=1e-9;else sum+=beats(it);
   });
   if(sum>need+.001)bad.push(`第${no}小節多了拍`);
   return bad.length?"提醒："+bad.slice(0,3).join("、")+(bad.length>3?"…":""):"";
@@ -205,16 +220,22 @@ function checkBars(){
 const A4W=794,A4H=1123;
 function draw(W,size,forExport,opt={}){
   const per=opt.per||0;
-  const w=it=>it.t==="n"?size*(it.u?(per?.8:1.0):(per?1.0:1.3))+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*(per?.9:1.15):it.t==="br"?0:size*(per?.5:.75);
+  const w=it=>it.t==="n"?size*(it.u?(per?.8:1.0):(per?1.0:1.3))+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*(per?.9:1.15):it.t==="br"||it.t==="text"?0:it.t==="slot"?size*3:it.t==="word"?[...it.txt].reduce((a,c)=>a+(c.charCodeAt(0)>255?1:.6),0)*size*.7+size*.35:size*(per?.5:.75);
   const widthOf=it=>Math.max(w(it),it.ly?[...it.ly].reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.55),0)*size*.62+(per?4:8):0);
   const M=W===A4W?36:16, avail=W-M*2;
   /* 以小節為單位換行；只有線條沒有音的段落併入鄰近小節 */
   const measures=[];let cur=[],has=false;
   song.items.forEach((it,i)=>{
-    cur.push(i);if(beats(it))has=true;
+    if(it.t==="text"){
+      /* 文字獨立一行 */
+      if(cur.length){if(has||!measures.length)measures.push({g:cur,br:true});else measures[measures.length-1].g.push(...cur)}
+      if(measures.length)measures[measures.length-1].br=true;
+      measures.push({g:[i],br:true,text:true});cur=[];has=false;return;
+    }
+    cur.push(i);if(beats(it)||it.t==="slot"||it.t==="word")has=true;
     if(it.t==="br"){
       if(has)measures.push({g:cur,br:true});
-      else if(measures.length){const m=measures[measures.length-1];m.g.push(...cur);m.br=true}
+      else if(measures.length&&!measures[measures.length-1].text){const m=measures[measures.length-1];m.g.push(...cur);m.br=true}
       else measures.push({g:cur,br:true});
       cur=[];has=false;
     }else if(isBar(it)&&has){measures.push({g:cur});cur=[];has=false}
@@ -226,17 +247,22 @@ function draw(W,size,forExport,opt={}){
   /* 小節編號；第一小節拍子不足（弱起）不算 */
   const sumOf=g=>g.reduce((t,i)=>t+beats(song.items[i]),0);
   const [ma,mb]=song.meter.split("/").map(Number);
-  let barNum=measures.length>1&&sumOf(measures[0].g)<ma*4/mb-.001?0:1;
+  const sung=measures.filter(m=>sumOf(m.g)||m.g.some(i=>song.items[i].t==="slot"));
+  let barNum=sung.length>1&&sumOf(sung[0].g)>0&&sumOf(sung[0].g)<ma*4/mb-.001?0:1;
   const numAt={};
-  measures.forEach(m=>{if(sumOf(m.g)){if(barNum)numAt[m.g[0]]=barNum;barNum++}});
+  measures.forEach(m=>{if(sumOf(m.g)||m.g.some(i=>song.items[i].t==="slot")){if(barNum)numAt[m.g[0]]=barNum;barNum++}});
   const natural=g=>g.reduce((s,i)=>s+widthOf(song.items[i]),0);
   const col=per?avail/per:avail;
   /* 固定小節數時，字太擠就整首一起縮小 */
-  if(per)while(size>12&&measures.some(m=>natural(m.g)+size*.5>col))size-=1;
+  if(per)while(size>12&&measures.some(m=>!m.text&&natural(m.g)+size*.5>col))size-=1;
   const lines=[[]];let x=0,n=0;
   const newLine=()=>{lines.push([]);x=0;n=0};
   const opens=i=>["bar","rs"].includes(song.items[i].t);
   measures.forEach((m,mi)=>{
+    if(m.text){
+      if(lines[lines.length-1].length)newLine();
+      lines[lines.length-1].push({i:m.g[0],text:true,own:avail,x:M,w:avail,cx:M});newLine();return;
+    }
     let lead=opens(m.g[0])?0:size*.5;
     const nat=natural(m.g)+lead;
     if(per?n>=per:(x>0&&x+nat>avail))newLine();
@@ -264,13 +290,22 @@ function draw(W,size,forExport,opt={}){
   const head=size*2.5, lh=size*2.9;
   /* 數字粗細：特粗另加外框，避免字型沒有特粗體 */
   const digit=store.weight==="normal"?'font-weight="400"':store.weight==="heavy"?`font-weight="900" stroke="#000" stroke-width="${size*.03}"`:'font-weight="700"';
-  /* A4 分頁 */
-  const perPage=Math.max(1,Math.floor((A4H-112-head)/lh));
-  const pages=Math.max(1,Math.ceil(lines.length/perPage));
+  /* A4 分頁：文字行較矮，有上方文字的行較高 */
+  const extraOf=ln=>ln.some(c=>c.i>=0&&!c.text&&(x=>(x.txt&&x.t!=="word")||x.mark||x.volta)(song.items[c.i]))?size*.65:0;
+  const heightOf=ln=>ln.length&&ln[0].text?size*1.3:lh+extraOf(ln);
+  const chunks=[[]];let used=0;
+  lines.forEach(ln=>{
+    const h=heightOf(ln);
+    if(chunks[chunks.length-1].length&&used+h>A4H-112-head){chunks.push([]);used=0}
+    chunks[chunks.length-1].push(ln);used+=h;
+  });
+  const pages=chunks.length;
   const paged=opt.page!==undefined;
-  const shown=paged?lines.slice(opt.page*perPage,(opt.page+1)*perPage):lines;
+  const shown=paged?chunks[opt.page]||[]:lines;
+  const tops=[];let sumH=head;shown.forEach(ln=>{tops.push(sumH);sumH+=heightOf(ln)});
+  const lineY=li=>tops[li]+extraOf(shown[li])+size*1.35;
   const top=paged?32:0;
-  const H=paged?A4H:head+Math.max(lines.length,1)*lh+16;
+  const H=paged?A4H:sumH+16;
   const T=(x,y,s,fs,extra="")=>`<text x="${x}" y="${y}" font-size="${fs}" text-anchor="middle" ${extra}>${esc(s)}</text>`;
   const L=(x1,y1,x2,y2,sw=2.5)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#000" stroke-width="${sw}"/>`;
   const C=(x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#000"/>`;
@@ -282,7 +317,15 @@ function draw(W,size,forExport,opt={}){
   const unit=song.meter==="6/8"?1.5:1;
   const where={};
   shown.forEach((ln,li)=>{
-    const y=head+li*lh+size*1.35;
+    if(ln.length&&ln[0].text){
+      const c=ln[0],it=song.items[c.i],ty=tops[li]+size*.8,fs=Math.min(size*.62,avail/Math.max([...it.txt].length,1));
+      where[c.i]={cx:M,y:ty,li};
+      if(!forExport&&c.i===sel)o+=`<rect x="${M-6}" y="${tops[li]}" width="${avail+12}" height="${size*1.15}" rx="8" fill="#d6e8ff" stroke="#0b4f9c" stroke-width="3"/>`;
+      o+=`<text x="${M}" y="${ty}" font-size="${fs}" font-weight="700">${esc(it.txt)}</text>`;
+      if(!forExport)o+=`<rect data-i="${c.i}" x="${M}" y="${tops[li]}" width="${avail}" height="${size*1.15}" fill="transparent" style="cursor:pointer"/>`;
+      return;
+    }
+    const y=lineY(li);
     const mode=store.barNo||"all";
     const firstNum=ln.find(c=>numAt[c.i]);
     ln.forEach(c=>{
@@ -293,7 +336,11 @@ function draw(W,size,forExport,opt={}){
       const it=song.items[c.i], cx=c.cx, br=it.t==="br", bx0=br?c.x-size*.1:c.x, bw=br?size*.6:c.w; where[c.i]={cx,y,li};
       if(!forExport&&(c.i===sel||c.i===playIdx))
         o+=`<rect x="${br?bx0+1:c.cx-Math.min(c.w,c.own+size*.2)/2}" y="${y-size*1.35}" width="${br?bw-2:Math.min(c.w,c.own+size*.2)}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
-      if(it.t==="n"){
+      if(it.t==="word"){
+        o+=T(cx,y-size*.05,it.txt,size*.7,'font-weight="700"');
+      }else if(it.t==="slot"){
+        if(!forExport)o+=`<rect x="${c.x+4}" y="${y-size*.95}" width="${size*2.6}" height="${size*1.3}" rx="8" fill="none" stroke="#0b4f9c" stroke-width="2" stroke-dasharray="7 5"/>`+T(c.x+4+size*1.3,y-size*.1,"打這裡",size*.55,'fill="#0b4f9c" font-weight="700"');
+      }else if(it.t==="n"){
         o+=T(cx,y,it.d,size,digit);
         if(it.acc)o+=T(cx-size*.48,y-size*.25,it.acc,size*.55,'font-weight="700"');
         if(it.dot)o+=C(cx+size*.5,y-size*.33,size*.08);
@@ -317,11 +364,21 @@ function draw(W,size,forExport,opt={}){
       }else{
         const t=y-size*.85,b=y+size*.15,thin=size*.06,thick=size*.16;
         if(it.t==="bar")o+=L(cx,t,cx,b,thin);
+        if(it.t==="dbl")o+=L(cx-size*.09,t,cx-size*.09,b,thin)+L(cx+size*.09,t,cx+size*.09,b,thin);
         if(it.t==="end")o+=L(cx-size*.14,t,cx-size*.14,b,thin)+L(cx+size*.08,t,cx+size*.08,b,thick);
         if(it.t==="rs")o+=L(cx-size*.22,t,cx-size*.22,b,thick)+L(cx-size*.04,t,cx-size*.04,b,thin)+C(cx+size*.18,y-size*.5,size*.07)+C(cx+size*.18,y-size*.2,size*.07);
         if(it.t==="re")o+=L(cx+size*.22,t,cx+size*.22,b,thick)+L(cx+size*.04,t,cx+size*.04,b,thin)+C(cx-size*.18,y-size*.5,size*.07)+C(cx-size*.18,y-size*.2,size*.07);
       }
       o+=label;
+      if(it.mark){
+        const my=y-size*1.6, ring=(mx,my2)=>`<circle cx="${mx}" cy="${my2}" r="${size*.2}" fill="none" stroke="#000" stroke-width="${size*.055}"/>`+L(mx-size*.3,my2,mx+size*.3,my2,size*.055)+L(mx,my2-size*.3,mx,my2+size*.3,size*.055);
+        const mx=c.x+size*.75;
+        if(it.mark==="coda")o+=ring(mx,my-size*.15);
+        else if(it.mark==="segno")o+=T(mx,my+size*.04,"S",size*.6,'font-weight="700"')+L(mx-size*.24,my+size*.08,mx+size*.24,my-size*.46,size*.05)+C(mx-size*.23,my-size*.3,size*.055)+C(mx+size*.23,my-size*.08,size*.055);
+        else o+=`<text x="${c.x+c.w}" y="${my}" font-size="${size*.55}" font-weight="700" font-style="italic" text-anchor="end">${{fine:"Fine",dc:"D.C.",ds:"D.S."}[it.mark]||""}</text>`;
+      }
+      /* 音符上方的文字 */
+      if(it.txt&&it.t!=="word")o+=`<text x="${c.x+2}" y="${y-size*1.6}" font-size="${size*.55}" font-weight="700">${esc(it.txt)}</text>`;
       if(!forExport)o+=`<rect data-i="${c.i}" x="${bx0}" y="${y-size*1.35}" width="${bw}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
     });
   });
@@ -335,6 +392,31 @@ function draw(W,size,forExport,opt={}){
     o+=`<path d="M${x1} ${by+h}V${by}H${m-gap}M${m+gap} ${by}H${x2}V${by+h}" fill="none" stroke="#000" stroke-width="${size*.045}" pointer-events="none"/>`;
     o+=T(m,by+size*.14,"3",size*.42,'font-weight="700" pointer-events="none"');
   });
+  /* 第1遍、第2遍括線 */
+  song.items.forEach((it,i)=>{
+    if(!it.volta||!where[i])return;
+    let j=i;while(j+1<song.items.length&&!isBar(song.items[j])&&where[j+1]&&where[j+1].li===where[i].li)j++;
+    const y=where[i].y-size*2.1, x1=where[i].cx-size*.35, x2=Math.max(where[j].cx,x1+size*1.5);
+    o+=`<path d="M${x1} ${y+size*.45}V${y}H${x2}" fill="none" stroke="#000" stroke-width="${size*.05}" pointer-events="none"/>`;
+    o+=T(x1+size*.75,y+size*.42,it.volta+".",size*.45,'font-weight="700" pointer-events="none"');
+  });
+  /* 圓滑線 */
+  const slurs=[];let prevNote=-1,open2=null;
+  song.items.forEach((it,i)=>{
+    if(it.t!=="n")return;
+    if(it.slur&&prevNote>=0){if(open2)open2.push(i);else{open2=[prevNote,i];slurs.push(open2)}}else open2=null;
+    prevNote=i;
+  });
+  slurs.forEach(g=>{
+    const byLine={};g.filter(i=>where[i]).forEach(i=>(byLine[where[i].li]=byLine[where[i].li]||[]).push(i));
+    Object.values(byLine).forEach(seg=>{
+      const a=where[seg[0]], b=where[seg[seg.length-1]];
+      const hi=Math.max(...seg.map(i=>Math.max(song.items[i].oct,0)*.22+(song.items[i].tri?.32:0)));
+      const x1=seg[0]===g[0]?a.cx:a.cx-size*.6, x2=seg[seg.length-1]===g[g.length-1]?b.cx:b.cx+size*.6;
+      const sy=a.y-size*(.95+hi);
+      o+=`<path d="M${x1} ${sy} Q${(x1+x2)/2} ${sy-size*.55} ${x2} ${sy}" fill="none" stroke="#000" stroke-width="${size*.06}" pointer-events="none"/>`;
+    });
+  });
   /* 連音線 */
   song.items.forEach((it,i)=>{
     if(it.t!=="n"||!it.tie)return;
@@ -345,16 +427,16 @@ function draw(W,size,forExport,opt={}){
     o+=`<path d="M${a.cx} ${ay} Q${(a.cx+bx)/2} ${ay-size*.4} ${bx} ${ay}" fill="none" stroke="#000" stroke-width="${size*.055}" pointer-events="none"/>`;
   });
   if(fresh){
-    const li=lines.length-1-(paged?opt.page*perPage:0);
-    if(li>=0&&li<shown.length){const y=head+li*lh+size*1.35;
+    const li=shown.indexOf(lines[lines.length-1]);
+    if(li>=0){const y=lineY(li);
       o+=L(M+size*.25,y-size*.85,M+size*.25,y+size*.15,size*.06)+`<rect x="${M+size*.6}" y="${y-size}" width="${size*6.5}" height="${size*1.5}" rx="8" fill="#d6e8ff" stroke="#0b4f9c" stroke-width="3" stroke-dasharray="8 6"/>`+T(M+size*3.85,y,"新的一行，接著打",size*.6,'font-weight="700"');}
   }
   o+="</g>";
   const teacher=(song.teacher||"").trim();
   if(paged&&teacher)o+=`<text x="${W-M}" y="${H-52}" font-size="24" font-weight="700" text-anchor="end">製譜老師：${esc(teacher)}</text>`;
   if(paged&&pages>1)o+=T(W/2,H-24,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
-  const pageOf={};lines.forEach((ln,li)=>ln.forEach(c=>pageOf[c.i]=Math.floor(li/perPage)));
-  if(fresh)pageOf[sel]=Math.floor((lines.length-1)/perPage);
+  const pageOf={};chunks.forEach((ch,k)=>ch.forEach(ln=>ln.forEach(c=>pageOf[c.i]=k)));
+  if(fresh)pageOf[sel]=pages-1;
   return {svg:o+"</svg>",w:W,h:H,pages,size,pageOf};
 }
 
@@ -393,6 +475,7 @@ function insert(it,msg){
   /* 新的音不插進三連音中間 */
   const g=song.items[sel]&&song.items[sel].tri;
   while(g&&song.items[sel+1]&&song.items[sel+1].tri===g)sel++;
+  if(song.items[sel]&&song.items[sel].t==="slot"&&["n","d","word"].includes(it.t)){song.items[sel]=it;refresh(msg);return}
   sel++;song.items.splice(sel,0,it);refresh(msg);
 }
 function modify(m){
@@ -427,7 +510,7 @@ function triplet(u){
   snap();const g=uid();three.forEach(x=>{x.tri=g;x.u=u;x.dot=false});refresh("三連音做好了");
 }
 /* 複製、貼上小節 */
-const edge=it=>isBar(it)||it.t==="br";
+const edge=it=>isBar(it)||it.t==="br"||it.t==="text";
 function copyBar(){
   stop();let e=sel;
   while(e>=0&&edge(song.items[e]))e--;
@@ -443,6 +526,7 @@ function pasteBar(){
   const ids={},body=JSON.parse(JSON.stringify(store.clip));
   body.forEach(x=>{if(x.tri)x.tri=ids[x.tri]=ids[x.tri]||uid()});
   snap();
+  if(song.items[sel]&&song.items[sel].t==="slot"){song.items.splice(sel,1,...body);sel+=body.length;refresh("貼好了。不要的話按「復原」");return}
   let at=sel+1,list=[...body,{t:"bar"}];
   const cur=song.items[sel];
   if(cur&&!edge(cur)){
@@ -455,6 +539,87 @@ function pasteBar(){
   }
   song.items.splice(at,0,...list);sel=at+list.length-1;refresh("貼好了。不要的話按「復原」");
 }
+/* 插入空白小節 */
+function insertBar(after){
+  stop();let e=sel;
+  while(e>=0&&edge(song.items[e]))e--;
+  snap();
+  let at,list=[{t:"slot"},{t:"bar"}],slot=0;
+  if(!after){
+    at=Math.max(e,0);while(at>0&&!edge(song.items[at-1]))at--;
+  }else{
+    at=sel+1;
+    const cur=song.items[sel];
+    if(cur&&!edge(cur)){
+      while(at<song.items.length&&!edge(song.items[at]))at++;
+      const next=song.items[at];
+      if(next&&(next.t==="bar"||next.t==="re"))at++;
+      else{list=next&&next.t==="end"?[{t:"bar"},{t:"slot"}]:[{t:"bar"},...list];slot=1}
+    }
+  }
+  song.items.splice(at,0,...list);sel=at+slot;refresh("插入了一個空白小節，直接按數字打");
+}
+/* 文字 */
+function addText(){
+  stop();const it=song.items[sel];
+  const old=it?it.txt||"":"";
+  dialog(`<h2>打文字</h2><label for="txt">要寫的字</label><input id="txt" maxlength="40" value="${esc(old)}"><div class="row" id="chips" style="margin-top:8px"></div><p>「寫在小節裡面」會像音符一樣放在框框後面。要刪掉文字，點它再按「刪除框起來的」。</p>`,[
+    ["寫在小節裡面","main",()=>{
+      const v=$("#txt").value.trim();if(!v){say("還沒有打字");return}
+      if(it&&it.t==="word"){snap();it.txt=v;refresh("文字改好了")}
+      else insert({t:"word",txt:v},"文字寫進小節了");
+    }],
+    ["寫在音符上方","main",()=>{
+      const v=$("#txt").value.trim();
+      if(!it||it.t==="br"){say("請先點一個音符，再按「打文字」");return}
+      snap();
+      if(it.t==="text"||it.t==="word"){if(v)it.txt=v;else{song.items.splice(sel,1);sel--}}else it.txt=v;
+      refresh("文字改好了");
+    }],
+    ["單獨寫一行","main",()=>{
+      const v=$("#txt").value.trim();if(!v){say("還沒有打字");return}
+      snap();
+      if(it&&it.t==="text")it.txt=v;
+      else{
+        let at=sel+1;
+        if(it&&!edge(it)){while(at<song.items.length&&!edge(song.items[at]))at++;const n=song.items[at];if(n&&["bar","re","end"].includes(n.t))at++}
+        song.items.splice(at,0,{t:"text",txt:v});sel=at;
+      }
+      refresh("文字寫好了");
+    }],
+    ["取消",""]]);
+  ["前奏","間奏","副歌","尾奏","漸強","漸弱","換氣"].forEach(w=>{const b=document.createElement("button");b.textContent=w;b.onclick=()=>$("#txt").value=w;$("#chips").append(b)});
+}
+/* 目前小節的頭尾 */
+function barRange(){
+  let e=sel;while(e>=0&&edge(song.items[e]))e--;
+  if(e<0)return null;
+  let a=e,b=e;
+  while(a>0&&!edge(song.items[a-1]))a--;
+  while(b+1<song.items.length&&!edge(song.items[b+1]))b++;
+  return {a,b};
+}
+function setVolta(v){
+  stop();const g=barRange();if(!g){say("請先點一下那個小節裡的音");return}
+  snap();const it=song.items[g.a];
+  if(it.volta===v)delete it.volta;else it.volta=v;
+  refresh(it.volta?`這一小節標成第${v}遍`:"取消了");
+}
+function setMark(m){
+  stop();const g=barRange();if(!g){say("請先點一下那個小節裡的音");return}
+  snap();
+  const next=song.items[g.b+1];
+  /* 回到這裡、跳尾段放在小節開頭；其他放在小節結尾 */
+  const it=m==="segno"||m==="coda"?song.items[g.a]:next&&isBar(next)?next:song.items[g.b];
+  if(it.mark===m)delete it.mark;else it.mark=m;
+  refresh(it.mark?"記號加好了，再按一次可以取消":"取消了");
+}
+function slur(){
+  stop();const it=song.items[sel];
+  if(!it||it.t!=="n"){say("請先點圓滑線的後面那個音");return}
+  if(!song.items.slice(0,sel).some(x=>x.t==="n")){say("前面沒有音可以連");return}
+  snap();it.slur=!it.slur;refresh(it.slur?"和前一個音連起來了":"圓滑線取消了");
+}
 function undo(){
   stop();const h=history.pop();if(!h){say("沒有可以復原的步驟");return}
   const d=JSON.parse(h);song.items=d.items;sel=d.sel;refresh("回到上一步");
@@ -464,11 +629,22 @@ function move(d){stop();sel=Math.max(-1,Math.min(song.items.length-1,sel+d));ren
 /* 試聽 */
 let ac=null;
 function order(){
-  const out=[];let start=0,done=new Set();
-  for(let i=0;i<song.items.length;i++){
-    const t=song.items[i].t;out.push(i);
-    if(t==="rs")start=i;
-    if(t==="re"&&!done.has(i)){done.add(i);i=start-1}
+  const it=song.items,out=[];let i=0,start=0,pass=1,jumped=false,guard=0;const used=new Set();
+  const codas=it.map((x,k)=>x.mark==="coda"?k:-1).filter(k=>k>=0);
+  const segno=it.findIndex(x=>x.mark==="segno");
+  while(i<it.length&&guard++<5000){
+    const x=it[i];
+    if(x.volta&&x.volta!==pass){
+      let j=i;while(j<it.length-1&&!isBar(it[j]))j++;
+      i=j+1;continue;
+    }
+    if(jumped&&i===codas[0]&&codas.length>1){i=codas[1];continue}
+    out.push(i);
+    if(x.t==="rs"&&start!==i){start=i;pass=1}
+    if(x.t==="re"&&!used.has(i)&&!jumped){used.add(i);pass=2;i=start;continue}
+    if(x.mark==="fine"&&jumped)break;
+    if((x.mark==="dc"||x.mark==="ds")&&!jumped){jumped=true;pass=2;i=x.mark==="ds"?Math.max(segno,0):0;start=i;continue}
+    i++;
   }
   return out;
 }
@@ -617,8 +793,12 @@ $("#barNo").value=store.barNo||"all";
 $("#barNo").onchange=e=>{store.barNo=e.target.value;refresh("小節數字改好了")};
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
 document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
-$("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
+$("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>圓滑線</b><br>框起後面的音按「圓滑線」；要連三個音，第二、第三個音各按一次</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
 $("#copy").onclick=copyBar;$("#paste").onclick=pasteBar;
+$("#insBefore").onclick=()=>insertBar(false);$("#insAfter").onclick=()=>insertBar(true);$("#text").onclick=addText;
+document.querySelectorAll("[data-volta]").forEach(b=>b.onclick=()=>setVolta(+b.dataset.volta));
+document.querySelectorAll("[data-mark]").forEach(b=>b.onclick=()=>setMark(b.dataset.mark));
+$("#slur").onclick=slur;
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
 $("#play").onclick=play;$("#png").onclick=()=>saveFile(makePNG,".png");$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
 $("#print").onclick=()=>{stop();window.print()};
