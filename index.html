@@ -331,7 +331,7 @@ function draw(W,size,forExport,opt={}){
     ln.forEach(c=>{
       if(c.i<0){o+=L(c.cx,y-size*.85,c.cx,y+size*.15,size*.06);return}
       if(numAt[c.i]&&(mode==="all"||(mode==="line"&&c===firstNum)))
-        var label=`<text x="${c.x+2}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" stroke="#fff" stroke-width="${size*.12}" paint-order="stroke" pointer-events="none">${numAt[c.i]}</text>`;
+        var label=`<text x="${song.items[c.i].tri?c.cx-size*.36:c.x+2}" text-anchor="${song.items[c.i].tri?"end":"start"}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" stroke="#fff" stroke-width="${size*.12}" paint-order="stroke" pointer-events="none">${numAt[c.i]}</text>`;
       else var label="";
       const it=song.items[c.i], cx=c.cx, br=it.t==="br", bx0=br?c.x-size*.1:c.x, bw=br?size*.6:c.w; where[c.i]={cx,y,li};
       if(!forExport&&(c.i===sel||c.i===playIdx))
@@ -437,7 +437,8 @@ function draw(W,size,forExport,opt={}){
   if(paged&&pages>1)o+=T(W/2,H-24,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
   const pageOf={};chunks.forEach((ch,k)=>ch.forEach(ln=>ln.forEach(c=>pageOf[c.i]=k)));
   if(fresh)pageOf[sel]=pages-1;
-  return {svg:o+"</svg>",w:W,h:H,pages,size,pageOf};
+  const starts=new Set(lines.filter(ln=>ln.length).map(ln=>(ln.find(c=>c.i>=0)||{}).i));
+  return {svg:o+"</svg>",w:W,h:H,pages,size,pageOf,starts};
 }
 
 let pg=0,pageInfo={pages:1,pageOf:{}};
@@ -499,7 +500,12 @@ function modify(m){
 }
 function del(){
   stop();if(sel<0){say("沒有可以刪除的東西");return}
-  snap();const g=song.items[sel].tri;song.items.splice(sel,1);
+  snap();const g=song.items[sel].tri;
+  if(song.items[sel].t==="slot"&&song.items[sel+1]&&song.items[sel+1].t==="bar"){
+    /* 空白小節連同小節線、換行一起刪掉 */
+    song.items.splice(sel,song.items[sel+2]&&song.items[sel+2].t==="br"?3:2);
+    sel=Math.max(sel-1,song.items.length?0:-1);refresh("空白小節刪掉了");return}
+  song.items.splice(sel,1);
   if(g)song.items.forEach(x=>{if(x.tri===g)delete x.tri});sel=Math.max(sel-1,song.items.length?0:-1);refresh("刪掉了。按「復原」可以拿回來");
 }
 function triplet(u){
@@ -547,6 +553,8 @@ function insertBar(after){
   let at,list=[{t:"slot"},{t:"bar"}],slot=0;
   if(!after){
     at=Math.max(e,0);while(at>0&&!edge(song.items[at-1]))at--;
+    /* 插在行首時，新小節自成一行，原本排好的行不動 */
+    if(song.items.length&&(at===0||pageInfo.starts.has(at)))list.push({t:"br"});
   }else{
     at=sel+1;
     const cur=song.items[sel];
