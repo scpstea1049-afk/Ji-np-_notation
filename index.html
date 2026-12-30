@@ -207,9 +207,6 @@ function draw(W,size,forExport,opt={}){
   /* 以小節為單位換行；只有線條沒有音的段落併入鄰近小節 */
   const measures=[];let cur=[],has=false;
   song.items.forEach((it,i)=>{
-    /* 先按換行再按小節線時，線仍畫在上一行的尾端 */
-    const prev=measures[measures.length-1];
-    if(isBar(it)&&it.t!=="rs"&&!cur.length&&prev&&prev.br){prev.g.splice(prev.g.length-1,0,i);return}
     cur.push(i);if(beats(it))has=true;
     if(it.t==="br"){
       if(has)measures.push({g:cur,br:true});
@@ -250,7 +247,9 @@ function draw(W,size,forExport,opt={}){
     if(per)x=n*col;
     if(m.br)newLine();
   });
-  if(lines.length>1&&!lines[lines.length-1].length&&opt.page!==undefined)lines.pop();
+  /* 剛按換行時，編輯畫面保留空白的新行 */
+  const fresh=!forExport&&!lines[lines.length-1].length&&song.items[sel]&&song.items[sel].t==="br";
+  if(lines.length>1&&!lines[lines.length-1].length&&!fresh&&opt.page!==undefined)lines.pop();
   const head=size*2.5, lh=size*2.9;
   /* 數字粗細：特粗另加外框，避免字型沒有特粗體 */
   const digit=store.weight==="normal"?'font-weight="400"':store.weight==="heavy"?`font-weight="900" stroke="#000" stroke-width="${size*.03}"`:'font-weight="700"';
@@ -333,11 +332,17 @@ function draw(W,size,forExport,opt={}){
     const bx=b&&b.li===a.li?b.cx:Math.min(a.cx+size,W-4);
     o+=`<path d="M${a.cx} ${ay} Q${(a.cx+bx)/2} ${ay-size*.4} ${bx} ${ay}" fill="none" stroke="#000" stroke-width="${size*.055}" pointer-events="none"/>`;
   });
+  if(fresh){
+    const li=lines.length-1-(paged?opt.page*perPage:0);
+    if(li>=0&&li<shown.length){const y=head+li*lh+size*1.35;
+      o+=`<rect x="${M}" y="${y-size}" width="${size*6.5}" height="${size*1.5}" rx="8" fill="#d6e8ff" stroke="#0b4f9c" stroke-width="3" stroke-dasharray="8 6"/>`+T(M+size*3.25,y,"新的一行，接著打",size*.6,'font-weight="700"');}
+  }
   o+="</g>";
   const teacher=(song.teacher||"").trim();
   if(paged&&teacher)o+=`<text x="${W-M}" y="${H-52}" font-size="24" font-weight="700" text-anchor="end">製譜老師：${esc(teacher)}</text>`;
   if(paged&&pages>1)o+=T(W/2,H-24,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
   const pageOf={};lines.forEach((ln,li)=>ln.forEach(c=>pageOf[c.i]=Math.floor(li/perPage)));
+  if(fresh)pageOf[sel]=Math.floor((lines.length-1)/perPage);
   return {svg:o+"</svg>",w:W,h:H,pages,size,pageOf};
 }
 
