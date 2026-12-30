@@ -115,6 +115,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       </div>
       <button id="rhythm" style="width:100%;margin-bottom:8px">🎵 節奏打法說明</button>
       <div class="grid c2">
+        <button id="copy">📋 複製<br>這一小節</button>
+        <button id="paste">📄 貼上<br>小節</button>
+      </div>
+      <div class="grid c2">
         <button data-add="bar">｜ 小節線</button>
         <button data-add="br">↵ 換一行</button>
       </div>
@@ -422,6 +426,35 @@ function triplet(u){
   if(three.length<3||!three.every(x=>x.t==="n"&&!x.tri)){say("請先連續打三個音，框在第三個音，再按三連音");return}
   snap();const g=uid();three.forEach(x=>{x.tri=g;x.u=u;x.dot=false});refresh("三連音做好了");
 }
+/* 複製、貼上小節 */
+const edge=it=>isBar(it)||it.t==="br";
+function copyBar(){
+  stop();let e=sel;
+  while(e>=0&&edge(song.items[e]))e--;
+  let a=e,b=e;
+  while(a>0&&!edge(song.items[a-1]))a--;
+  while(b>=0&&b+1<song.items.length&&!edge(song.items[b+1]))b++;
+  if(e<0){say("請先點一下要複製的小節裡的音");return}
+  store.clip=JSON.parse(JSON.stringify(song.items.slice(a,b+1)));save();
+  say("已複製這一小節："+store.clip.map(x=>x.t==="d"?"—":x.d).join(" ")+"。按「貼上小節」");
+}
+function pasteBar(){
+  stop();if(!store.clip||!store.clip.length){say("還沒有複製，請先點音符，再按「複製這一小節」");return}
+  const ids={},body=JSON.parse(JSON.stringify(store.clip));
+  body.forEach(x=>{if(x.tri)x.tri=ids[x.tri]=ids[x.tri]||uid()});
+  snap();
+  let at=sel+1,list=[...body,{t:"bar"}];
+  const cur=song.items[sel];
+  if(cur&&!edge(cur)){
+    /* 貼在目前這一小節的後面 */
+    while(at<song.items.length&&!edge(song.items[at]))at++;
+    const next=song.items[at];
+    if(next&&(next.t==="bar"||next.t==="re"))at++;
+    else if(next&&next.t==="end")list=[{t:"bar"},...body];
+    else list=[{t:"bar"},...list];
+  }
+  song.items.splice(at,0,...list);sel=at+list.length-1;refresh("貼好了。不要的話按「復原」");
+}
 function undo(){
   stop();const h=history.pop();if(!h){say("沒有可以復原的步驟");return}
   const d=JSON.parse(h);song.items=d.items;sel=d.sel;refresh("回到上一步");
@@ -585,6 +618,7 @@ $("#barNo").onchange=e=>{store.barNo=e.target.value;refresh("小節數字改好�
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
 document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
 $("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
+$("#copy").onclick=copyBar;$("#paste").onclick=pasteBar;
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
 $("#play").onclick=play;$("#png").onclick=()=>saveFile(makePNG,".png");$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
 $("#print").onclick=()=>{stop();window.print()};
@@ -603,7 +637,7 @@ $("#pvClose").onclick=()=>$("#pv").close();
 $("#new").onclick=()=>{const s=blank();store.songs.unshift(s);open(s);say("新歌開好了，舊的歌在「我的歌曲」裡");$("#title").focus()};
 $("#bigger").onclick=()=>{store.size=Math.min(68,store.size+6);refresh("譜字大小："+store.size)};
 $("#smaller").onclick=()=>{store.size=Math.max(32,store.size-6);refresh("譜字大小："+store.size)};
-$("#help").onclick=()=>dialog('<h2>使用說明</h2><ol><li>寫上歌名，選調號和拍號。</li><li>按藍色數字加音符。</li><li>要高音、低音、半拍，音符框起來時按下面的按鈕。</li><li>唱完一小節按「小節線」。</li><li>寫錯了按「復原」或「刪除」。</li><li>按「試聽」聽聽看。</li></ol><p>歌曲會自動存在這台裝置的瀏覽器裡。清除瀏覽資料會一起清掉，重要的歌請另外存成圖片。</p>',[["我知道了","main"]]);
+$("#help").onclick=()=>dialog('<h2>使用說明</h2><ol><li>寫上歌名，選調號和拍號。</li><li>按藍色數字加音符。</li><li>要高音、低音、半拍，音符框起來時按下面的按鈕。</li><li>唱完一小節按「小節線」。</li><li>重複的小節：點裡面的音，按「複製這一小節」，再按「貼上小節」。</li><li>寫錯了按「復原」或「刪除」。</li><li>按「試聽」聽聽看。</li></ol><p>歌曲會自動存在這台裝置的瀏覽器裡。清除瀏覽資料會一起清掉，重要的歌請另外存成圖片。</p>',[["我知道了","main"]]);
 document.addEventListener("keydown",e=>{
   if(e.target.matches("input,textarea,select")||$("#dlg").open||$("#pv").open||e.ctrlKey||e.metaKey)return;
   if(/^[0-7]$/.test(e.key))insert(note(+e.key),"加了 "+e.key);
