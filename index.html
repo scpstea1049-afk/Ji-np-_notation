@@ -316,6 +316,15 @@ function draw(W,size,forExport,opt={}){
   let pos=0;const at=song.items.map(it=>{if(isBar(it)){pos=0;return 0}const p=pos;pos+=beats(it);return p});
   const unit=song.meter==="6/8"?1.5:1;
   const where={};
+  /* 可拖動的文字：位移以字級為單位，列印時位置一致 */
+  let handles="";
+  const movable=(i,x,y,str,fs,anchor)=>{
+    const it=song.items[i], tx=x+(it.dx||0)*size, ty=y+(it.dy||0)*size;
+    const tw=[...str].reduce((a,c)=>a+(c.charCodeAt(0)>255?1:.6),0)*fs;
+    if(!forExport){const hw=Math.max(tw+12,size*1.2),mid=anchor==="middle"?tx:tx+tw/2;
+      handles+=`<rect data-i="${i}" data-drag="${i}" x="${mid-hw/2}" y="${ty-fs*1.05}" width="${hw}" height="${fs*1.4}" rx="6" fill="transparent" stroke="${i===sel?"#0b4f9c":"none"}" stroke-dasharray="4 3" style="cursor:move;touch-action:none"/>`}
+    return `<text data-t="${i}" x="${tx}" y="${ty}" font-size="${fs}" font-weight="700" text-anchor="${anchor}">${esc(str)}</text>`;
+  };
   shown.forEach((ln,li)=>{
     if(ln.length&&ln[0].text){
       const c=ln[0],it=song.items[c.i],ty=tops[li]+size*.8,fs=Math.min(size*.62,avail/Math.max([...it.txt].length,1));
@@ -337,7 +346,7 @@ function draw(W,size,forExport,opt={}){
       if(!forExport&&(c.i===sel||c.i===playIdx))
         o+=`<rect x="${br?bx0+1:c.cx-Math.min(c.w,c.own+size*.2)/2}" y="${y-size*1.35}" width="${br?bw-2:Math.min(c.w,c.own+size*.2)}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
       if(it.t==="word"){
-        o+=T(cx,y-size*.05,it.txt,size*.7,'font-weight="700"');
+        o+=movable(c.i,cx,y-size*.05,it.txt,size*.7,"middle");
       }else if(it.t==="slot"){
         if(!forExport)o+=`<rect x="${c.x+4}" y="${y-size*.95}" width="${size*2.6}" height="${size*1.3}" rx="8" fill="none" stroke="#0b4f9c" stroke-width="2" stroke-dasharray="7 5"/>`+T(c.x+4+size*1.3,y-size*.1,"打這裡",size*.55,'fill="#0b4f9c" font-weight="700"');
       }else if(it.t==="n"){
@@ -378,7 +387,7 @@ function draw(W,size,forExport,opt={}){
         else o+=`<text x="${c.x+c.w}" y="${my}" font-size="${size*.55}" font-weight="700" font-style="italic" text-anchor="end">${{fine:"Fine",dc:"D.C.",ds:"D.S."}[it.mark]||""}</text>`;
       }
       /* 音符上方的文字 */
-      if(it.txt&&it.t!=="word")o+=`<text x="${c.x+2}" y="${y-size*1.6}" font-size="${size*.55}" font-weight="700">${esc(it.txt)}</text>`;
+      if(it.txt&&it.t!=="word")o+=movable(c.i,c.x+2,y-size*1.6,it.txt,size*.55,"start");
       if(!forExport)o+=`<rect data-i="${c.i}" x="${bx0}" y="${y-size*1.35}" width="${bw}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
     });
   });
@@ -431,7 +440,7 @@ function draw(W,size,forExport,opt={}){
     if(li>=0){const y=lineY(li);
       o+=L(M+size*.25,y-size*.85,M+size*.25,y+size*.15,size*.06)+`<rect x="${M+size*.6}" y="${y-size}" width="${size*6.5}" height="${size*1.5}" rx="8" fill="#d6e8ff" stroke="#0b4f9c" stroke-width="3" stroke-dasharray="8 6"/>`+T(M+size*3.85,y,"新的一行，接著打",size*.6,'font-weight="700"');}
   }
-  o+="</g>";
+  o+=handles+"</g>";
   const teacher=(song.teacher||"").trim();
   if(paged&&teacher)o+=`<text x="${W-M}" y="${H-52}" font-size="24" font-weight="700" text-anchor="end">製譜老師：${esc(teacher)}</text>`;
   if(paged&&pages>1)o+=T(W/2,H-24,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
@@ -571,7 +580,7 @@ function insertBar(after){
 function addText(){
   stop();const it=song.items[sel];
   const old=it?it.txt||"":"";
-  dialog(`<h2>打文字</h2><label for="txt">要寫的字</label><input id="txt" maxlength="40" value="${esc(old)}"><div class="row" id="chips" style="margin-top:8px"></div><p>「寫在小節裡面」會像音符一樣放在框框後面。要刪掉文字，點它再按「刪除框起來的」。</p>`,[
+  dialog(`<h2>打文字</h2><label for="txt">要寫的字</label><input id="txt" maxlength="40" value="${esc(old)}"><div class="row" id="chips" style="margin-top:8px"></div><p>「寫在小節裡面」會像音符一樣放在框框後面。小節裡和音符上方的字，可以按住拖到想要的位置。要刪掉文字，點它再按「刪除框起來的」。</p>`,[
     ["寫在小節裡面","main",()=>{
       const v=$("#txt").value.trim();if(!v){say("還沒有打字");return}
       if(it&&it.t==="word"){snap();it.txt=v;refresh("文字改好了")}
@@ -595,6 +604,7 @@ function addText(){
       }
       refresh("文字寫好了");
     }],
+    ...(it&&(it.dx||it.dy)?[["文字放回原位","",()=>{snap();delete it.dx;delete it.dy;refresh("文字放回原位了")}]]:[]),
     ["取消",""]]);
   ["前奏","間奏","副歌","尾奏","漸強","漸弱","換氣"].forEach(w=>{const b=document.createElement("button");b.textContent=w;b.onclick=()=>$("#txt").value=w;$("#chips").append(b)});
 }
@@ -799,6 +809,30 @@ $("#weight").value=store.weight||"bold";
 $("#weight").onchange=e=>{store.weight=e.target.value;refresh("數字粗細改好了")};
 $("#barNo").value=store.barNo||"all";
 $("#barNo").onchange=e=>{store.barNo=e.target.value;refresh("小節數字改好了")};
+/* 用手指或滑鼠拖動文字 */
+$("#paper").addEventListener("touchstart",e=>{if(e.target.dataset.drag!==undefined)e.preventDefault()},{passive:false});
+$("#paper").addEventListener("pointerdown",e=>{
+  const h=e.target;if(h.dataset.drag===undefined||playing)return;
+  e.preventDefault();
+  const i=+h.dataset.drag, it=song.items[i], svg=h.ownerSVGElement, k=svg.getScreenCTM().a, size=pageInfo.size;
+  const text=svg.querySelector(`[data-t="${i}"]`), sx=e.clientX, sy=e.clientY, box=text.getBBox(), W=svg.viewBox.baseVal.width;
+  let mx=0,my=0,moved=false;
+  const move=ev=>{
+    if(Math.hypot(ev.clientX-sx,ev.clientY-sy)>6)moved=true;
+    if(!moved)return;
+    mx=Math.max(4-box.x,Math.min(W-4-box.x-box.width,(ev.clientX-sx)/k));
+    my=(ev.clientY-sy)/k;
+    my=Math.max(-1.8*size-(it.dy||0)*size,Math.min(2.4*size-(it.dy||0)*size,my));
+    text.setAttribute("transform",`translate(${mx} ${my})`);h.setAttribute("transform",`translate(${mx} ${my})`);
+  };
+  const end=ev=>{
+    removeEventListener("pointermove",move);removeEventListener("pointerup",end);removeEventListener("pointercancel",end);
+    sel=i;
+    if(moved&&ev.type==="pointerup"){snap();it.dx=(it.dx||0)+mx/size;it.dy=(it.dy||0)+my/size;refresh("文字移好了。不要的話按「復原」")}
+    else{render();say("已框起來。按住文字可以拖動")}
+  };
+  addEventListener("pointermove",move);addEventListener("pointerup",end);addEventListener("pointercancel",end);
+});
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
 document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
 $("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>圓滑線</b><br>框起後面的音按「圓滑線」；要連三個音，第二、第三個音各按一次</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
