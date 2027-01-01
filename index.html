@@ -41,7 +41,7 @@ label{display:block;font-weight:700}
 .num{font-size:2.1rem;min-height:84px}
 .num small{display:block;font-size:.85rem;font-weight:400}
 details summary{font-weight:700;min-height:48px;cursor:pointer;font-size:1.1rem}
-dialog{background:var(--card);color:var(--fg);border:3px solid var(--line);border-radius:14px;max-width:min(92vw,520px);font-size:1.1rem}
+dialog{max-height:90vh;background:var(--card);color:var(--fg);border:3px solid var(--line);border-radius:14px;max-width:min(92vw,520px);font-size:1.1rem}
 dialog#pv{width:96vw;max-width:1000px;max-height:94vh;padding:12px}
 #pvPaper{background:#fff;border-radius:6px}#pvPaper svg{display:block;width:100%;height:auto;border:1px solid #888;margin-bottom:12px}
 #printArea{display:none}
@@ -110,6 +110,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
         <button data-m="tie">連音線<br>接下一音</button>
         <button data-m="sharp">♯ 升</button>
         <button data-m="flat">♭ 降</button>
+        <button data-m="nat">♮ 還原</button>
         <button data-m="dash">— 延長<br>一拍</button>
         <button id="slur">⌒ 圓滑線<br>接前一個音</button>
       </div>
@@ -118,6 +119,11 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
         <button data-tri="0">三連音（兩拍）<br>框起來＋前兩個</button>
       </div>
       <button id="rhythm" style="width:100%;margin-bottom:8px">🎵 節奏打法說明</button>
+      <div class="grid c3">
+        <button id="grace">♪ 倚音<br>小音符</button>
+        <button id="ornBtn">～ 裝飾音<br>記號</button>
+        <button id="cnBtn">🏮 國樂<br>記號</button>
+      </div>
       <div class="grid c2">
         <button id="insBefore">➕ 在前面<br>插入小節</button>
         <button id="insAfter">➕ 在後面<br>插入小節</button>
@@ -208,6 +214,41 @@ function say(t){$("#status").textContent=t+(saveOK?"":"（這台裝置無法自�
 
 /* 拍數（以四分音符為一拍） */
 function beats(it){if(it.t==="d")return 1;if(it.t!=="n")return 0;return (it.u===2?.25:it.u===1?.5:1)*(it.dot===2?1.75:it.dot?1.5:1)*(it.tri?2/3:1)}
+/* 裝飾音與國樂記號：[代碼,名稱,寫法]；寫法以 @ 開頭的用線條畫 */
+const ORN={
+  "裝飾音記號":[["upslide","上滑音","@up"],["downslide","下滑音","@down"],["tr","顫音","tr"],["wave","波音","@wave"],["fermata","延長記號","@fermata"],["staccato","頓音","@tri"],["accent","重音",">"],["breath","換氣","V"]],
+  "二胡":[["bowDown","拉弓","@pull"],["bowUp","推弓","@push"],["inner","內弦","內"],["outer","外弦","外"],["f1","一指","一"],["f2","二指","二"],["f3","三指","三"],["f4","四指","四"],["harm","泛音","@ring"],["pizz","撥弦","+"]],
+  "笛子":[["tongue","單吐","T"],["double","雙吐","TK"],["flutter","花舌","✱"],["da","打音","丁"],["die","疊音","又"]],
+  "古箏":[["tuo","托","@tuo"],["mo","抹","@back"],["gou","勾","@arc"],["dazhi","打","@hat"],["yao","搖指","@yao"],["hua","花指","✱"]],
+  "琵琶":[["tan","彈","@back"],["tiao","挑","@slash"],["lun","輪指","@lun"],["sao","掃","掃"],["fu","拂","拂"]]
+};
+const ORNMAP={};Object.values(ORN).forEach(g=>g.forEach(([id,name,sym])=>ORNMAP[id]={name,sym}));
+/* 在 (x,y) 畫一個記號，y 是記號的下緣 */
+function ornSVG(id,x,y,s){
+  const o=ORNMAP[id];if(!o)return "";
+  const u=s*.17, P=d=>`<path d="${d}" fill="none" stroke="#000" stroke-width="${s*.06}" stroke-linecap="round" stroke-linejoin="round"/>`, D=(a,b,r=s*.045)=>`<circle cx="${a}" cy="${b}" r="${r}" fill="#000"/>`;
+  if(o.sym[0]!=="@")return `<text x="${x}" y="${y}" font-size="${s*.4}" font-weight="700" text-anchor="middle">${esc(o.sym)}</text>`;
+  const m=y-u;
+  return ({
+    up:P(`M${x-u} ${y}L${x+u} ${y-u*2}M${x+u*.1} ${y-u*2}H${x+u}V${y-u*1.1}`),
+    down:P(`M${x-u} ${y-u*2}L${x+u} ${y}M${x+u*.1} ${y}H${x+u}V${y-u*.9}`),
+    wave:P(`M${x-u*1.6} ${m}q${u*.4} ${-u} ${u*.8} 0t${u*.8} 0t${u*.8} 0t${u*.8} 0`),
+    fermata:P(`M${x-u*1.3} ${y}a${u*1.3} ${u*1.5} 0 0 1 ${u*2.6} 0`)+D(x,y-u*.3,s*.06),
+    tri:`<path d="M${x-u*.7} ${y-u*1.6}H${x+u*.7}L${x} ${y}Z" fill="#000"/>`,
+    pull:P(`M${x-u} ${y}V${y-u*1.8}H${x+u}V${y}`),
+    push:P(`M${x-u} ${y-u*2}L${x} ${y}L${x+u} ${y-u*2}`),
+    ring:`<circle cx="${x}" cy="${m}" r="${u*.85}" fill="none" stroke="#000" stroke-width="${s*.055}"/>`,
+    tuo:P(`M${x-u*.8} ${y-u*1.8}V${y}H${x+u*.9}`),
+    back:P(`M${x-u*.8} ${y-u*1.9}L${x+u*.8} ${y}`),
+    slash:P(`M${x-u*.8} ${y}L${x+u*.8} ${y-u*1.9}`),
+    arc:P(`M${x-u*1.2} ${y}Q${x} ${y-u*2.6} ${x+u*1.2} ${y}`),
+    hat:P(`M${x-u} ${y}L${x} ${y-u*1.8}L${x+u} ${y}`),
+    yao:P(`M${x-u*1.3} ${y}l${u} ${-u*1.8}M${x-u*.4} ${y}l${u} ${-u*1.8}M${x+u*.5} ${y}l${u} ${-u*1.8}`),
+    lun:D(x,y-u*1.6,s*.065)+D(x-u*.8,y-u*.3,s*.065)+D(x+u*.8,y-u*.3,s*.065)
+  })[o.sym.slice(1)]||"";
+}
+const graceW=(it,size)=>it.grace?it.grace.n.length*size*.32+size*.12:0;
+const ornH=(it,size)=>(it.orn?it.orn.length*size*.55:0);
 /* 舊歌沒有記錄樣式時，沿用之前選單的設定 */
 const hasRoof=it=>it.roof===undefined?store.lidStyle!=="box":it.roof;
 const isBar=it=>["bar","rs","re","end","dbl"].includes(it.t);
@@ -231,7 +272,7 @@ function checkBars(){
 const A4W=794,A4H=1123;
 function draw(W,size,forExport,opt={}){
   const per=opt.per||0;
-  const w=it=>it.t==="n"?size*(it.u?(per?.8:1.0):(per?1.0:1.3))+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0):it.t==="d"?size*(per?.9:1.15):it.t==="br"||it.t==="text"?0:it.t==="slot"?size*3:it.t==="word"?[...it.txt].reduce((a,c)=>a+(c.charCodeAt(0)>255?1:.6),0)*size*.7+size*.35:size*(per?.5:.75);
+  const w=it=>it.t==="n"?size*(it.u?(per?.8:1.0):(per?1.0:1.3))+(it.acc?size*.25:0)+(it.dot?size*(it.dot===2?.55:.3):0)+graceW(it,size):it.t==="d"?size*(per?.9:1.15):it.t==="br"||it.t==="text"?0:it.t==="slot"?size*3:it.t==="word"?[...it.txt].reduce((a,c)=>a+(c.charCodeAt(0)>255?1:.6),0)*size*.7+size*.35:size*(per?.5:.75);
   const widthOf=it=>Math.max(w(it),it.ly?[...it.ly].reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.55),0)*size*.62+(per?4:8):0);
   const M=W===A4W?36:16, avail=W-M*2;
   /* 以小節為單位換行；只有線條沒有音的段落併入鄰近小節 */
@@ -289,7 +330,7 @@ function draw(W,size,forExport,opt={}){
       const iw=own+add;
       if(!per&&x>0&&x+iw>avail)newLine();
       /* 音靠左排，讓每行、每小節的開頭上下對齊 */
-      lines[lines.length-1].push({i,own,x:M+x,w:iw,cx:M+x+Math.min(add/2,size*.25)+own/2});x+=iw;
+      lines[lines.length-1].push({i,own,x:M+x,w:iw,cx:M+x+Math.min(add/2,size*.25)+own/2+(song.items[i].grace?(song.items[i].grace.post?-.5:.5)*graceW(song.items[i],size):0)});x+=iw;
     });
     n++;
     if(per)x=n*col;
@@ -305,7 +346,8 @@ function draw(W,size,forExport,opt={}){
   const digit=store.weight==="normal"?'font-weight="400"':store.weight==="heavy"?`font-weight="900" stroke="#000" stroke-width="${size*.03}"`:'font-weight="700"';
   /* A4 分頁：文字行較矮，有上方文字的行較高 */
   const extraOf=ln=>ln.some(c=>c.i>=0&&!c.text&&(x=>(x.txt&&x.t!=="word")||x.mark||x.volta)(song.items[c.i]))?size*.65:0;
-  const heightOf=ln=>ln.length&&ln[0].text?size*1.3:lh+extraOf(ln);
+  const topOf=ln=>Math.max(0,...ln.map(c=>c.i>=0&&!c.text?ornH(song.items[c.i],size):0));
+  const heightOf=ln=>ln.length&&ln[0].text?size*1.3:lh+extraOf(ln)+topOf(ln);
   const chunks=[[]];let used=0;
   lines.forEach(ln=>{
     const h=heightOf(ln);
@@ -317,7 +359,7 @@ function draw(W,size,forExport,opt={}){
   const shown=paged?chunks[opt.page]||[]:lines;
   const tops=[];const later=paged&&opt.page>0;
   let sumH=headOf(later?opt.page:0);shown.forEach(ln=>{tops.push(sumH);sumH+=heightOf(ln)});
-  const lineY=li=>tops[li]+extraOf(shown[li])+size*1.35;
+  const lineY=li=>tops[li]+extraOf(shown[li])+topOf(shown[li])+size*1.35;
   const top=paged?32:0;
   const H=paged?A4H:sumH+16;
   const T=(x,y,s,fs,extra="")=>`<text x="${x}" y="${y}" font-size="${fs}" text-anchor="middle" ${extra}>${esc(s)}</text>`;
@@ -343,7 +385,7 @@ function draw(W,size,forExport,opt={}){
     if(ln.length&&ln[0].text){
       const c=ln[0],it=song.items[c.i],ty=tops[li]+size*.8,fs=Math.min(size*.62,avail/Math.max([...it.txt].length,1));
       where[c.i]={cx:M,y:ty,li};
-      if(!forExport&&c.i===sel)o+=`<rect x="${M-6}" y="${tops[li]}" width="${avail+12}" height="${size*1.15}" rx="8" fill="#d6e8ff" stroke="#0b4f9c" stroke-width="3"/>`;
+      if(!forExport&&c.i===sel)o+=`<rect x="${M-6}" y="${tops[li]}" width="${avail+12}" height="${size*1.15}" rx="8" fill="none" stroke="#0b4f9c" stroke-dasharray="4 3"/>`;
       o+=`<text x="${M}" y="${ty}" font-size="${fs}" font-weight="700">${esc(it.txt)}</text>`;
       if(!forExport)o+=`<rect data-i="${c.i}" x="${M}" y="${tops[li]}" width="${avail}" height="${size*1.15}" fill="transparent" style="cursor:pointer"/>`;
       return;
@@ -354,11 +396,11 @@ function draw(W,size,forExport,opt={}){
     ln.forEach(c=>{
       if(c.i<0){o+=L(c.cx,y-size*.85,c.cx,y+size*.15,size*.06);return}
       if(numAt[c.i]&&(mode==="all"||(mode==="line"&&c===firstNum)))
-        var label=`<text x="${song.items[c.i].tri?c.cx-size*.36:c.x+2}" text-anchor="${song.items[c.i].tri?"end":"start"}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" stroke="#fff" stroke-width="${size*.12}" paint-order="stroke" pointer-events="none">${numAt[c.i]}</text>`;
+        var label=`<text x="${song.items[c.i].tri||song.items[c.i].orn?c.cx-size*.36:c.x+2}" text-anchor="${song.items[c.i].tri||song.items[c.i].orn?"end":"start"}" y="${y-size*1.13}" font-size="${size*.48}" font-weight="700" fill="#0b4f9c" stroke="#fff" stroke-width="${size*.12}" paint-order="stroke" pointer-events="none">${numAt[c.i]}</text>`;
       else var label="";
       const it=song.items[c.i], cx=c.cx, br=it.t==="br", bx0=br?c.x-size*.1:c.x, bw=br?size*.6:c.w; const pv=ln[ln.indexOf(c)-1];
       where[c.i]={cx,y,li,left:pv&&(pv.i<0||isBar(song.items[pv.i]))?pv.cx:c.x,right:c.x+c.w};
-      if(!forExport&&(c.i===sel||c.i===playIdx)&&!(it.t==="slot"&&it.txt))
+      if(!forExport&&(c.i===sel||c.i===playIdx)&&it.t!=="word"&&!(it.t==="slot"&&it.txt))
         o+=`<rect x="${br?bx0+1:c.cx-Math.min(c.w,c.own+size*.2)/2}" y="${y-size*1.35}" width="${br?bw-2:Math.min(c.w,c.own+size*.2)}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
       if(it.t==="word"){
         o+=movable(c.i,cx,y-size*.05,it.txt,size*.7,"middle");
@@ -396,14 +438,26 @@ function draw(W,size,forExport,opt={}){
       }
       o+=label;
       if(it.mark){
-        const my=y-size*1.6, ring=(mx,my2)=>`<circle cx="${mx}" cy="${my2}" r="${size*.2}" fill="none" stroke="#000" stroke-width="${size*.055}"/>`+L(mx-size*.3,my2,mx+size*.3,my2,size*.055)+L(mx,my2-size*.3,mx,my2+size*.3,size*.055);
+        const my=y-size*1.6-ornH(it,size), ring=(mx,my2)=>`<circle cx="${mx}" cy="${my2}" r="${size*.2}" fill="none" stroke="#000" stroke-width="${size*.055}"/>`+L(mx-size*.3,my2,mx+size*.3,my2,size*.055)+L(mx,my2-size*.3,mx,my2+size*.3,size*.055);
         const mx=c.x+size*.75;
         if(it.mark==="coda")o+=ring(mx,my-size*.15);
         else if(it.mark==="segno")o+=T(mx,my+size*.04,"S",size*.6,'font-weight="700"')+L(mx-size*.24,my+size*.08,mx+size*.24,my-size*.46,size*.05)+C(mx-size*.23,my-size*.3,size*.055)+C(mx+size*.23,my-size*.08,size*.055);
         else o+=`<text x="${c.x+c.w}" y="${my}" font-size="${size*.55}" font-weight="700" font-style="italic" text-anchor="end">${{fine:"Fine",dc:"D.C.",ds:"D.S."}[it.mark]||""}</text>`;
       }
+      if(it.orn){
+        const base=y-size*(.92+Math.max(it.oct||0,0)*.22+(it.tri?.35:0)+(it.slur?.2:0));
+        o+=`<g pointer-events="none">${it.orn.map((id,k)=>ornSVG(id,cx,base-k*size*.55,size*1.25)).join("")}</g>`;
+      }
+      if(it.grace){
+        const g=it.grace.n, step=size*.32, x0=it.grace.post?cx+size*.36:cx-size*.3-g.length*step, gy=y-size*.6;
+        g.forEach((q,k)=>{const gx=x0+step*(k+.5);
+          o+=T(gx,gy,q.d,size*.55,'font-weight="700"');
+          if(q.oct>0)o+=C(gx,gy-size*.48,size*.045);if(q.oct<0)o+=C(gx,gy+size*.2,size*.045)});
+        const x1=x0+size*.04, x2=x0+g.length*step-size*.04, mid=(x1+x2)/2, ex=it.grace.post?cx+size*.22:cx-size*.22;
+        o+=L(x1,gy+size*.08,x2,gy+size*.08,size*.04)+`<path d="M${mid} ${gy+size*.12}Q${mid} ${y-size*.25} ${ex} ${y-size*.25}" fill="none" stroke="#000" stroke-width="${size*.04}"/>`;
+      }
       /* 音符上方的文字 */
-      if(it.txt&&it.t!=="word")o+=movable(c.i,c.x+2,y-size*1.6,it.txt,size*.55,"start");
+      if(it.txt&&it.t!=="word")o+=movable(c.i,c.x+2,y-size*1.6-ornH(it,size),it.txt,size*.55,"start");
       if(!forExport)o+=`<rect data-i="${c.i}" x="${bx0}" y="${y-size*1.35}" width="${bw}" height="${size*2.55}" fill="transparent" style="cursor:pointer"/>`;
     });
   });
@@ -422,12 +476,12 @@ function draw(W,size,forExport,opt={}){
   song.items.forEach((it,i)=>{
     if(!it.volta||!where[i])return;
     let j=i;while(j+1<song.items.length&&!isBar(song.items[j])&&where[j+1]&&where[j+1].li===where[i].li)j++;
-    const closed=isBar(song.items[j]), lid={roof:hasRoof(it),v:it.volta,li:where[i].li,y:where[i].y,x1:where[i].left,x2:closed?where[j].cx:where[j].right,j};
+    const closed=isBar(song.items[j]), lift=Math.max(0,...song.items.slice(i,j+1).map(x=>ornH(x,size))), lid={lift,roof:hasRoof(it),v:it.volta,li:where[i].li,y:where[i].y,x1:where[i].left,x2:closed?where[j].cx:where[j].right,j};
     const last=lids[lids.length-1];
-    if(last&&last.v===lid.v&&last.roof===lid.roof&&last.li===lid.li&&i===last.j+1){last.x2=lid.x2;last.j=j}else lids.push(lid);
+    if(last&&last.v===lid.v&&last.roof===lid.roof&&last.li===lid.li&&i===last.j+1){last.x2=lid.x2;last.j=j;last.lift=Math.max(last.lift,lid.lift)}else lids.push(lid);
   });
   lids.forEach(d=>{
-    const top=d.y-size*2.1, foot=d.y-size*.95, x1=d.x1+size*.06, x2=d.x2-size*.06;
+    const top=d.y-size*2.1-d.lift, foot=d.y-size*.95, x1=d.x1+size*.06, x2=d.x2-size*.06;
     o+=`<path data-lid="${d.v}" d="M${x1} ${foot}V${top}H${x2}${d.roof?`V${foot}`:""}" fill="none" stroke="#000" stroke-width="${size*.07}" pointer-events="none"/>`;
     o+=T(x1+size*.45,top+size*.55,d.v+".",size*.55,'font-weight="700" pointer-events="none"');
   });
@@ -516,7 +570,7 @@ function modify(m){
   if(m==="dash"){insert({t:"d"},"加了延長一拍");return}
   const it=song.items[sel];
   if(!it||it.t!=="n"){say("請先點一個音符，再按這個按鈕");return}
-  if(it.d===0&&["up","down","sharp","flat","tie"].includes(m)){say("休止符 0 不能加高低音、升降或連音線");return}
+  if(it.d===0&&["up","down","sharp","flat","nat","tie"].includes(m)){say("休止符 0 不能加高低音、升降或連音線");return}
   if(it.tri&&["dot","ddot","u1","u2"].includes(m)){say("這是三連音，要先按三連音按鈕取消，才能改拍子");return}
   snap();
   if(m==="up")it.oct=Math.min(2,it.oct+1);
@@ -528,6 +582,7 @@ function modify(m){
   if(m==="tie")it.tie=!it.tie;
   if(m==="sharp")it.acc=it.acc==="♯"?"":"♯";
   if(m==="flat")it.acc=it.acc==="♭"?"":"♭";
+  if(m==="nat")it.acc=it.acc==="♮"?"":"♮";
   refresh("改好了");
 }
 function del(){
@@ -670,6 +725,52 @@ function step(from,to,msg,none){
   to.push(JSON.stringify({items:song.items,sel}));
   const d=JSON.parse(h);song.items=d.items;sel=d.sel;refresh(msg);
 }
+/* 裝飾音、國樂記號 */
+function framedNote(){
+  const it=song.items[sel];
+  if(!it||!(it.t==="n"||it.t==="d")){say("請先點一個音符，再按這個按鈕");return null}
+  return it;
+}
+function toggleOrn(id){
+  const it=framedNote();if(!it)return;
+  snap();const list=it.orn||[];
+  const next=list.includes(id)?list.filter(x=>x!==id):[...list,id];
+  if(next.length)it.orn=next;else delete it.orn;
+  refresh(`${ORNMAP[id].name}${next.includes(id)?"加上了":"拿掉了"}`);
+}
+function ornDialog(groups,title){
+  stop();const it=framedNote();if(!it)return;
+  dialog(`<h2>${title}</h2><p>按一下加上，已加上的再按一次拿掉。</p><div id="orns"></div>`,[["關閉",""]]);
+  groups.forEach(name=>{
+    const h=document.createElement("h2");h.textContent=name;
+    const g=document.createElement("div");g.className="grid c3";
+    ORN[name].forEach(([id,label])=>{
+      const b=document.createElement("button");
+      b.innerHTML=`<svg viewBox="0 0 80 48" width="64" height="38" aria-hidden="true"><rect width="80" height="48" rx="6" fill="#fff"/>${ornSVG(id,40,36,70)}</svg><br>${esc(label)}`;
+      if(it.orn&&it.orn.includes(id))b.className="main";
+      b.onclick=()=>{$("#dlg").close();toggleOrn(id)};g.append(b);
+    });
+    $("#orns").append(h,g);
+  });
+}
+function graceDialog(){
+  stop();const it=framedNote();if(!it)return;
+  if(it.t!=="n"){say("倚音要加在數字音符上");return}
+  const list=it.grace?it.grace.n.map(q=>({...q})):[];
+  const done=post=>()=>{
+    snap();if(list.length)it.grace={n:list,post};else delete it.grace;
+    refresh(list.length?"倚音加好了":"沒有選音，倚音拿掉了");
+  };
+  dialog(`<h2>倚音（小音符）</h2><p id="gshow" style="font-size:2rem;font-weight:700;margin:0"></p><div class="grid c4" id="gnums"></div><div class="grid c3" id="gtools"></div>`,
+    [["放在前面（前倚音）","main",done(false)],["放在後面（後倚音）","main",done(true)],...(it.grace?[["拿掉倚音","danger",()=>{snap();delete it.grace;refresh("倚音拿掉了")}]]:[]),["取消",""]]);
+  const show=()=>$("#gshow").textContent=list.length?list.map(q=>q.d+(q.oct>0?"（高）":q.oct<0?"（低）":"")).join(" "):"請按下面的數字";
+  const add=(box,label,fn)=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>{fn();show()};$(box).append(b)};
+  [1,2,3,4,5,6,7].forEach(d=>add("#gnums",d,()=>{if(list.length<4)list.push({d,oct:0})}));
+  add("#gtools","高音點",()=>{const q=list[list.length-1];if(q)q.oct=q.oct>0?0:1});
+  add("#gtools","低音點",()=>{const q=list[list.length-1];if(q)q.oct=q.oct<0?0:-1});
+  add("#gtools","刪掉一個",()=>list.pop());
+  show();
+}
 function undo(){step(history,future,"回到上一步了","沒有上一步可以回去")}
 function redo(){step(future,history,"回到下一步了","沒有下一步")}
 function move(d){stop();sel=Math.max(-1,Math.min(song.items.length-1,sel+d));render();say(sel<0?"在最前面，新的音會加在開頭":"新的音會加在框框後面")}
@@ -707,11 +808,13 @@ function play(){
   if(!AC){say("這台裝置不能播放聲音");return}
   ac=ac||new AC();ac.resume();
   const sec=60/Number(song.tempo), seq=order(), ev=[];
-  let t=0,last=null,tied=false;
+  let t=0,last=null,tied=false,accs={};
   seq.forEach(i=>{
     const it=song.items[i];
+    if(isBar(it))accs={};
     if(it.t==="n"){
-      const semi=it.d?KEYS[song.key]+SEMI[it.d-1]+12*it.oct+(it.acc==="♯"?1:it.acc==="♭"?-1:0):null;
+      const key=it.d+":"+it.oct;if(it.acc)accs[key]=it.acc;const acc=accs[key];
+      const semi=it.d?KEYS[song.key]+SEMI[it.d-1]+12*it.oct+(acc==="♯"?1:acc==="♭"?-1:0):null;
       if(tied&&last&&last.semi===semi)last.len+=beats(it)*sec;
       else{last={semi,at:t,len:beats(it)*sec};ev.push(last)}
       tied=it.tie;
@@ -887,6 +990,7 @@ document.querySelectorAll("[data-volta]").forEach(b=>b.onclick=()=>setVolta(+b.d
 document.querySelectorAll("[data-mark]").forEach(b=>b.onclick=()=>setMark(b.dataset.mark));
 $("#slur").onclick=slur;
 $("#undo2").onclick=undo;$("#redo").onclick=redo;
+$("#grace").onclick=graceDialog;$("#ornBtn").onclick=()=>ornDialog(["裝飾音記號"],"裝飾音記號");$("#cnBtn").onclick=()=>ornDialog(["二胡","笛子","古箏","琵琶"],"國樂演奏記號");
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
 $("#play").onclick=play;$("#png").onclick=savePages;$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
 $("#print").onclick=()=>{stop();window.print()};
