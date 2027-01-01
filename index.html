@@ -73,7 +73,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <div><label for="per">每行幾小節</label><select id="per"><option value="4">4 小節</option><option value="3">3 小節</option><option value="2">2 小節</option><option value="0">自動</option></select></div>
       <div><label for="weight">數字粗細</label><select id="weight"><option value="normal">一般</option><option value="bold">加粗</option><option value="heavy">特粗</option></select></div>
       <div><label for="barNo">小節數字</label><select id="barNo"><option value="all">每小節</option><option value="line">每行開頭</option><option value="none">不顯示</option></select></div>
-      <div><label for="lidStyle">房子樣式</label><select id="lidStyle"><option value="roof">寶蓋頭</option><option value="box">方蓋</option></select></div>
       <div><label for="teacher">製譜老師</label><input id="teacher" maxlength="20" placeholder="老師姓名"></div>
     </div>
     <div class="card">
@@ -130,14 +129,18 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
         <button data-add="br">↵ 換一行</button>
       </div>
       <h2>反覆記號</h2>
+      <div class="grid c2">
+        <button data-volta="1" data-roof="1">一房<br>有寶蓋頭</button>
+        <button data-volta="2" data-roof="1">二房<br>有寶蓋頭</button>
+        <button data-volta="1" data-roof="0">一房<br>沒寶蓋頭</button>
+        <button data-volta="2" data-roof="0">二房<br>沒寶蓋頭</button>
+      </div>
       <div class="grid c3">
         <button data-add="rs">‖: 反覆起</button>
         <button data-add="re">:‖ 反覆止</button>
         <button data-add="end">‖ 結束線</button>
         <button data-add="dbl">‖ 雙小節線</button>
-        <button data-volta="1">一房<br>第1遍</button>
-        <button data-volta="2">二房<br>第2遍</button>
-        <button data-mark="dc">D.C.<br>從頭再唱</button>
+                <button data-mark="dc">D.C.<br>從頭再唱</button>
         <button data-mark="ds">D.S.<br>回到記號</button>
         <button data-mark="fine">Fine<br>在此結束</button>
         <button data-mark="segno">𝄋 記號<br>回到這裡</button>
@@ -200,6 +203,8 @@ function say(t){$("#status").textContent=t+(saveOK?"":"（這台裝置無法自�
 
 /* 拍數（以四分音符為一拍） */
 function beats(it){if(it.t==="d")return 1;if(it.t!=="n")return 0;return (it.u===2?.25:it.u===1?.5:1)*(it.dot===2?1.75:it.dot?1.5:1)*(it.tri?2/3:1)}
+/* 舊歌沒有記錄樣式時，沿用之前選單的設定 */
+const hasRoof=it=>it.roof===undefined?store.lidStyle!=="box":it.roof;
 const isBar=it=>["bar","rs","re","end","dbl"].includes(it.t);
 
 function checkBars(){
@@ -289,12 +294,12 @@ function draw(W,size,forExport,opt={}){
   const fresh=!forExport&&!lines[lines.length-1].length&&song.items[sel]&&song.items[sel].t==="br";
   if(lines.length>1&&!lines[lines.length-1].length&&!fresh&&opt.page!==undefined)lines.pop();
   const head=size*2.5, lh=size*2.9;
-  /* 歌名只放第一頁；後面各頁只留調號拍號，空間讓給樂譜 */
-  const headOf=k=>k?size*1.1:head;
+  /* 歌名、調號拍號只放第一頁，後面各頁的空間讓給樂譜 */
+  const headOf=k=>k?size*.3:head;
   /* 數字粗細：特粗另加外框，避免字型沒有特粗體 */
   const digit=store.weight==="normal"?'font-weight="400"':store.weight==="heavy"?`font-weight="900" stroke="#000" stroke-width="${size*.03}"`:'font-weight="700"';
   /* A4 分頁：文字行較矮，有上方文字的行較高 */
-  const extraOf=ln=>ln.some(c=>c.i>=0&&!c.text&&(x=>(x.txt&&x.t!=="word")||x.mark||x.volta)(song.items[c.i]))?size*(store.lidStyle!=="box"&&ln.some(c=>c.i>=0&&song.items[c.i].volta)?1:.65):0;
+  const extraOf=ln=>ln.some(c=>c.i>=0&&!c.text&&(x=>(x.txt&&x.t!=="word")||x.mark||x.volta)(song.items[c.i]))?size*(ln.some(c=>c.i>=0&&song.items[c.i].volta&&hasRoof(song.items[c.i]))?1:.65):0;
   const heightOf=ln=>ln.length&&ln[0].text?size*1.3:lh+extraOf(ln);
   const chunks=[[]];let used=0;
   lines.forEach(ln=>{
@@ -315,7 +320,7 @@ function draw(W,size,forExport,opt={}){
   const C=(x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#000"/>`;
   let o=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="#000" font-family="'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif"><rect width="${W}" height="${H}" fill="#fff"/><g transform="translate(0 ${top})">`;
   if(!later)o+=T(W/2,size*1.05,song.title||"（未命名）",Math.min(size*.95,W/Math.max([...(song.title||"")].length,8)*.95),'font-weight="700"');
-  o+=`<text x="${M}" y="${size*(later?.75:1.95)}" font-size="${size*.55}" font-weight="700">1=${esc(song.key)}　${esc(song.meter)}</text>`;
+  if(!later)o+=`<text x="${M}" y="${size*1.95}" font-size="${size*.55}" font-weight="700">1=${esc(song.key)}　${esc(song.meter)}</text>`;
   /* 拍位置，用來連接底線 */
   let pos=0;const at=song.items.map(it=>{if(isBar(it)){pos=0;return 0}const p=pos;pos+=beats(it);return p});
   const unit=song.meter==="6/8"?1.5:1;
@@ -411,15 +416,15 @@ function draw(W,size,forExport,opt={}){
   song.items.forEach((it,i)=>{
     if(!it.volta||!where[i])return;
     let j=i;while(j+1<song.items.length&&!isBar(song.items[j])&&where[j+1]&&where[j+1].li===where[i].li)j++;
-    const closed=isBar(song.items[j]), lid={v:it.volta,li:where[i].li,y:where[i].y,x1:where[i].left,x2:closed?where[j].cx:where[j].right,j};
+    const closed=isBar(song.items[j]), lid={roof:hasRoof(it),v:it.volta,li:where[i].li,y:where[i].y,x1:where[i].left,x2:closed?where[j].cx:where[j].right,j};
     const last=lids[lids.length-1];
-    if(last&&last.v===lid.v&&last.li===lid.li&&i===last.j+1){last.x2=lid.x2;last.j=j}else lids.push(lid);
+    if(last&&last.v===lid.v&&last.roof===lid.roof&&last.li===lid.li&&i===last.j+1){last.x2=lid.x2;last.j=j}else lids.push(lid);
   });
   lids.forEach(d=>{
     const top=d.y-size*2.1, foot=d.y-size*.95, x1=d.x1+size*.06, x2=d.x2-size*.06;
     o+=`<path data-lid="${d.v}" d="M${x1} ${foot}V${top}H${x2}V${foot}" fill="none" stroke="#000" stroke-width="${size*.07}" pointer-events="none"/>`;
     /* 寶蓋頭：上方正中加一點 */
-    if(store.lidStyle!=="box"){const m=(x1+x2)/2;
+    if(d.roof){const m=(x1+x2)/2;
       o+=`<path data-roof="1" d="M${m-size*.08} ${top-size*.36}L${m+size*.08} ${top-size*.05}" fill="none" stroke="#000" stroke-width="${size*.13}" stroke-linecap="round" pointer-events="none"/>`}
     o+=T(x1+size*.45,top+size*.55,d.v+".",size*.55,'font-weight="700" pointer-events="none"');
   });
@@ -456,7 +461,7 @@ function draw(W,size,forExport,opt={}){
   }
   o+=handles+"</g>";
   const teacher=(song.teacher||"").trim();
-  if(paged&&teacher)o+=`<text x="${W-M}" y="${H-52}" font-size="24" font-weight="700" text-anchor="end">製譜老師：${esc(teacher)}</text>`;
+  if(paged&&!later&&teacher)o+=`<text x="${W-M}" y="${H-52}" font-size="24" font-weight="700" text-anchor="end">製譜老師：${esc(teacher)}</text>`;
   if(paged&&pages>1)o+=T(W/2,H-24,`第 ${opt.page+1} 頁／共 ${pages} 頁`,16);
   const pageOf={};chunks.forEach((ch,k)=>ch.forEach(ln=>ln.forEach(c=>pageOf[c.i]=k)));
   if(fresh)pageOf[sel]=pages-1;
@@ -631,10 +636,10 @@ function barRange(){
   while(b+1<song.items.length&&!edge(song.items[b+1]))b++;
   return {a,b};
 }
-function setVolta(v){
+function setVolta(v,roof){
   stop();const g=barRange();if(!g){say("請先點一下那個小節裡的音");return}
   snap();const it=song.items[g.a];
-  if(it.volta===v)delete it.volta;else it.volta=v;
+  if(it.volta===v&&hasRoof(it)===roof){delete it.volta;delete it.roof}else{it.volta=v;it.roof=roof}
   refresh(it.volta?`這一小節加上${v===1?"一":"二"}房。要蓋兩小節，下一小節也按一次`:"取消了");
 }
 function setMark(m){
@@ -862,14 +867,12 @@ $("#paper").addEventListener("pointerdown",e=>{
   };
   addEventListener("pointermove",move);addEventListener("pointerup",end);addEventListener("pointercancel",end);
 });
-$("#lidStyle").value=store.lidStyle||"roof";
-$("#lidStyle").onchange=e=>{store.lidStyle=e.target.value;refresh("房子樣式改好了")};
 $("#paper").onclick=e=>{const i=e.target.dataset.i;if(i!==undefined){stop();sel=+i;render();say("已框起來，可以修改或刪除")}};
 document.querySelectorAll("[data-tri]").forEach(b=>b.onclick=()=>triplet(+b.dataset.tri));
 $("#rhythm").onclick=()=>dialog('<h2>節奏打法</h2><p>以下「拍」以四分音符為一拍。</p><p><b>半拍（八分）</b><br>按 5 →「半拍」</p><p><b>¼拍（十六分）</b><br>按 5 →「¼拍」</p><p><b>附點：一拍半＋半拍</b><br>按 5 →「附點」，再按 6 →「半拍」</p><p><b>附點：¾拍＋¼拍</b><br>按 5 →「半拍」→「附點」，再按 6 →「¼拍」</p><p><b>複附點：1¾拍＋¼拍</b><br>按 5 →「複附點」，再按 6 →「¼拍」</p><p><b>三連音：三個音唱一拍</b><br>按 1、2、3 →「三連音（一拍）」</p><p><b>三連音：三個音唱兩拍</b><br>按 1、2、3 →「三連音（兩拍）」</p><p><b>切分音</b><br>按 5「半拍」、6、5「半拍」</p><p><b>圓滑線</b><br>框起後面的音按「圓滑線」；要連三個音，第二、第三個音各按一次</p><p><b>延長</b><br>按 5 →「— 延長」，按幾次就多幾拍</p>',[["我知道了","main"]]);
 $("#copy").onclick=copyBar;$("#paste").onclick=pasteBar;
 $("#insBefore").onclick=()=>insertBar(false);$("#insAfter").onclick=()=>insertBar(true);$("#text").onclick=addText;
-document.querySelectorAll("[data-volta]").forEach(b=>b.onclick=()=>setVolta(+b.dataset.volta));
+document.querySelectorAll("[data-volta]").forEach(b=>b.onclick=()=>setVolta(+b.dataset.volta,b.dataset.roof==="1"));
 document.querySelectorAll("[data-mark]").forEach(b=>b.onclick=()=>setMark(b.dataset.mark));
 $("#slur").onclick=slur;
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
