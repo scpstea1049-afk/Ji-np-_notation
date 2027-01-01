@@ -358,12 +358,13 @@ function draw(W,size,forExport,opt={}){
       else var label="";
       const it=song.items[c.i], cx=c.cx, br=it.t==="br", bx0=br?c.x-size*.1:c.x, bw=br?size*.6:c.w; const pv=ln[ln.indexOf(c)-1];
       where[c.i]={cx,y,li,left:pv&&(pv.i<0||isBar(song.items[pv.i]))?pv.cx:c.x,right:c.x+c.w};
-      if(!forExport&&(c.i===sel||c.i===playIdx))
+      if(!forExport&&(c.i===sel||c.i===playIdx)&&!(it.t==="slot"&&it.txt))
         o+=`<rect x="${br?bx0+1:c.cx-Math.min(c.w,c.own+size*.2)/2}" y="${y-size*1.35}" width="${br?bw-2:Math.min(c.w,c.own+size*.2)}" height="${size*2.55}" rx="8" fill="${c.i===playIdx?"#ffd84d":"#d6e8ff"}" stroke="#0b4f9c" stroke-width="3"/>`;
       if(it.t==="word"){
         o+=movable(c.i,cx,y-size*.05,it.txt,size*.7,"middle");
       }else if(it.t==="slot"){
-        if(!forExport)o+=`<rect x="${c.x+4}" y="${y-size*.95}" width="${size*2.6}" height="${size*1.3}" rx="8" fill="none" stroke="#0b4f9c" stroke-width="2" stroke-dasharray="7 5"/>`+T(c.x+4+size*1.3,y-size*.1,"打這裡",size*.55,'fill="#0b4f9c" font-weight="700"');
+        if(!forExport&&!it.txt)o+=`<rect x="${c.x+4}" y="${y-size*.95}" width="${size*2.6}" height="${size*1.3}" rx="8" fill="none" stroke="#0b4f9c" stroke-width="2" stroke-dasharray="7 5"/>`+T(c.x+4+size*1.3,y-size*.1,"打這裡",size*.55,'fill="#0b4f9c" font-weight="700"');
+        /* 寫了字的空格只留文字 */
       }else if(it.t==="n"){
         o+=T(cx,y,it.d,size,digit);
         if(it.acc)o+=T(cx-size*.48,y-size*.25,it.acc,size*.55,'font-weight="700"');
@@ -622,7 +623,11 @@ function addText(){
       const v=$("#txt").value.trim();if(!v){say("還沒有打字");return}
       snap();
       if(it&&it.t==="text")it.txt=v;
-      else{
+      else if(it&&it.t==="slot"){
+        /* 空白小節直接換成這行文字 */
+        const n=song.items[sel+1]&&song.items[sel+1].t==="bar"?(song.items[sel+2]&&song.items[sel+2].t==="br"?3:2):1;
+        song.items.splice(sel,n,{t:"text",txt:v});
+      }else{
         let at=sel+1;
         if(it&&!edge(it)){while(at<song.items.length&&!edge(song.items[at]))at++;const n=song.items[at];if(n&&["bar","re","end"].includes(n.t))at++}
         song.items.splice(at,0,{t:"text",txt:v});sel=at;
