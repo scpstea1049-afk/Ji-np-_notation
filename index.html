@@ -14,7 +14,7 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151b;--fg:#f3f6f9;--card:#1b232c;--line:#8fa0b0;--accent:#8cc2ff;--on:#06182c;--soft:#243a55;--danger:#ff9a9f;--warn:#ffc46b;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#10151b;--fg:#f3f6f9;--card:#1b232c;--line:#8fa0b0;--accent:#8cc2ff;--on:#06182c;--soft:#243a55;--danger:#ff9a9f;--warn:#ffc46b;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;padding-block:16px 100px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 h1{font-size:1.8rem;margin:0}
 h2{font-size:1.1rem;margin:0 0 8px}
 button,input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:2px solid var(--line);border-radius:10px;min-height:60px;max-width:100%}
@@ -45,6 +45,9 @@ dialog{background:var(--card);color:var(--fg);border:3px solid var(--line);borde
 dialog#pv{width:96vw;max-width:1000px;max-height:94vh;padding:12px}
 #pvPaper{background:#fff;border-radius:6px}#pvPaper svg{display:block;width:100%;height:auto;border:1px solid #888;margin-bottom:12px}
 #printArea{display:none}
+#undoBar{position:fixed;left:0;bottom:0;z-index:5;display:flex;gap:10px;padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+#undoBar button{min-height:68px;font-size:1.15rem;background:var(--accent);color:var(--on);border-color:var(--on);box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#undoBar button:disabled{background:var(--card);color:var(--fg);border-color:var(--line);opacity:.65}
 .pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;text-align:center}
 button:disabled{opacity:.4;cursor:default}
 #pvBar{position:sticky;top:0;background:var(--card);padding-bottom:4px}
@@ -149,7 +152,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <div class="grid c3">
         <button id="prev">◀ 前一個</button>
         <button id="next">後一個 ▶</button>
-        <button id="undo">↶ 復原</button>
+        <button id="undo">↶ 回上一步</button>
       </div>
       <button class="danger" id="del" style="width:100%">刪除框起來的</button>
     </div>
@@ -161,6 +164,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     </div>
   </div>
 </div>
+
+<div id="undoBar"><button id="undo2">↶ 回上一步</button><button id="redo">↷ 下一步</button></div>
 
 <dialog id="dlg"><div id="dlgBody"></div><div class="row" id="dlgBtns" style="margin-top:14px"></div></dialog>
 
@@ -192,13 +197,13 @@ let store={songs:[],cur:null,size:44};
 try{const s=JSON.parse(localStorage.getItem("jianpu")||"null");if(s&&s.songs&&s.songs.length)store=s}catch(e){}
 if(!store.songs.length){const s=sample();store.songs=[s];store.cur=s.id}
 let song=store.songs.find(s=>s.id===store.cur)||store.songs[0];
-let sel=song.items.length-1, history=[], playing=null, playIdx=-1, saveOK=true;
+let sel=song.items.length-1, history=[], future=[], playing=null, playIdx=-1, saveOK=true;
 
 function save(){
   store.cur=song.id;
   try{localStorage.setItem("jianpu",JSON.stringify(store));saveOK=true}catch(e){saveOK=false}
 }
-function snap(){history.push(JSON.stringify({items:song.items,sel}));if(history.length>80)history.shift()}
+function snap(){future.length=0;history.push(JSON.stringify({items:song.items,sel}));if(history.length>80)history.shift()}
 function say(t){$("#status").textContent=t+(saveOK?"":"（這台裝置無法自動儲存，請存成圖片）")}
 
 /* 拍數（以四分音符為一拍） */
@@ -484,6 +489,7 @@ function render(){
   $("#pageNo").textContent=`第 ${pg+1} 頁／共 ${p.pages} 頁`;
   $("#pgPrev").disabled=pg===0;$("#pgNext").disabled=pg>=p.pages-1;
   $("#warn").textContent=checkBars();
+  $("#undo2").disabled=!history.length;$("#redo").disabled=!future.length;
   /* 譜紙可捲動，讓框起來的音保持看得到 */
   const box=$("#paper"),r=box.querySelector("rect[stroke]");
   if(r){const a=r.getBoundingClientRect(),b=box.getBoundingClientRect();
@@ -534,7 +540,7 @@ function del(){
     song.items.splice(sel,song.items[sel+2]&&song.items[sel+2].t==="br"?3:2);
     sel=Math.max(sel-1,song.items.length?0:-1);refresh("空白小節刪掉了");return}
   song.items.splice(sel,1);
-  if(g)song.items.forEach(x=>{if(x.tri===g)delete x.tri});sel=Math.max(sel-1,song.items.length?0:-1);refresh("刪掉了。按「復原」可以拿回來");
+  if(g)song.items.forEach(x=>{if(x.tri===g)delete x.tri});sel=Math.max(sel-1,song.items.length?0:-1);refresh("刪掉了。按「回上一步」可以拿回來");
 }
 function triplet(u){
   stop();const it=song.items[sel];
@@ -560,7 +566,7 @@ function pasteBar(){
   const ids={},body=JSON.parse(JSON.stringify(store.clip));
   body.forEach(x=>{if(x.tri)x.tri=ids[x.tri]=ids[x.tri]||uid()});
   snap();
-  if(song.items[sel]&&song.items[sel].t==="slot"){song.items.splice(sel,1,...body);sel+=body.length;refresh("貼好了。不要的話按「復原」");return}
+  if(song.items[sel]&&song.items[sel].t==="slot"){song.items.splice(sel,1,...body);sel+=body.length;refresh("貼好了。不要的話按「回上一步」");return}
   let at=sel+1,list=[...body,{t:"bar"}];
   const cur=song.items[sel];
   if(cur&&!edge(cur)){
@@ -571,7 +577,7 @@ function pasteBar(){
     else if(next&&next.t==="end")list=[{t:"bar"},...body];
     else list=[{t:"bar"},...list];
   }
-  song.items.splice(at,0,...list);sel=at+list.length-1;refresh("貼好了。不要的話按「復原」");
+  song.items.splice(at,0,...list);sel=at+list.length-1;refresh("貼好了。不要的話按「回上一步」");
 }
 /* 插入空白小節 */
 function insertBar(after){
@@ -657,10 +663,13 @@ function slur(){
   if(!song.items.slice(0,sel).some(x=>x.t==="n")){say("前面沒有音可以連");return}
   snap();it.slur=!it.slur;refresh(it.slur?"和前一個音連起來了":"圓滑線取消了");
 }
-function undo(){
-  stop();const h=history.pop();if(!h){say("沒有可以復原的步驟");return}
-  const d=JSON.parse(h);song.items=d.items;sel=d.sel;refresh("回到上一步");
+function step(from,to,msg,none){
+  stop();const h=from.pop();if(!h){say(none);return}
+  to.push(JSON.stringify({items:song.items,sel}));
+  const d=JSON.parse(h);song.items=d.items;sel=d.sel;refresh(msg);
 }
+function undo(){step(history,future,"回到上一步了","沒有上一步可以回去")}
+function redo(){step(future,history,"回到下一步了","沒有下一步")}
 function move(d){stop();sel=Math.max(-1,Math.min(song.items.length-1,sel+d));render();say(sel<0?"在最前面，新的音會加在開頭":"新的音會加在框框後面")}
 
 /* 試聽 */
@@ -732,7 +741,7 @@ function dialog(html,buttons){
   });
   $("#dlg").showModal();
 }
-function open(s){stop();song=s;sel=s.items.length-1;history=[];syncFields();refresh("已打開："+(s.title||"（未命名）"))}
+function open(s){stop();song=s;sel=s.items.length-1;history=[];future=[];syncFields();refresh("已打開："+(s.title||"（未命名）"))}
 function songList(){
   dialog('<h2>我的歌曲</h2><div id="list" class="grid"></div>',[["關閉","main"]]);
   store.songs.forEach(s=>{
@@ -862,7 +871,7 @@ $("#paper").addEventListener("pointerdown",e=>{
   const end=ev=>{
     removeEventListener("pointermove",move);removeEventListener("pointerup",end);removeEventListener("pointercancel",end);
     sel=i;
-    if(moved&&ev.type==="pointerup"){snap();it.dx=(it.dx||0)+mx/size;it.dy=(it.dy||0)+my/size;refresh("文字移好了。不要的話按「復原」")}
+    if(moved&&ev.type==="pointerup"){snap();it.dx=(it.dx||0)+mx/size;it.dy=(it.dy||0)+my/size;refresh("文字移好了。不要的話按「回上一步」")}
     else{render();say("已框起來。按住文字可以拖動")}
   };
   addEventListener("pointermove",move);addEventListener("pointerup",end);addEventListener("pointercancel",end);
@@ -875,6 +884,7 @@ $("#insBefore").onclick=()=>insertBar(false);$("#insAfter").onclick=()=>insertBa
 document.querySelectorAll("[data-volta]").forEach(b=>b.onclick=()=>setVolta(+b.dataset.volta,b.dataset.roof==="1"));
 document.querySelectorAll("[data-mark]").forEach(b=>b.onclick=()=>setMark(b.dataset.mark));
 $("#slur").onclick=slur;
+$("#undo2").onclick=undo;$("#redo").onclick=redo;
 $("#del").onclick=del;$("#undo").onclick=undo;$("#prev").onclick=()=>move(-1);$("#next").onclick=()=>move(1);
 $("#play").onclick=play;$("#png").onclick=savePages;$("#pdf").onclick=()=>saveFile(makePDF,".pdf");$("#fill").onclick=fill;$("#songs").onclick=songList;
 $("#print").onclick=()=>{stop();window.print()};
@@ -893,9 +903,11 @@ $("#pvClose").onclick=()=>$("#pv").close();
 $("#new").onclick=()=>{const s=blank();store.songs.unshift(s);open(s);say("新歌開好了，舊的歌在「我的歌曲」裡");$("#title").focus()};
 $("#bigger").onclick=()=>{store.size=Math.min(68,store.size+6);refresh("譜字大小："+store.size)};
 $("#smaller").onclick=()=>{store.size=Math.max(32,store.size-6);refresh("譜字大小："+store.size)};
-$("#help").onclick=()=>dialog('<h2>使用說明</h2><ol><li>寫上歌名，選調號和拍號。</li><li>按藍色數字加音符。</li><li>要高音、低音、半拍，音符框起來時按下面的按鈕。</li><li>唱完一小節按「小節線」。</li><li>重複的小節：點裡面的音，按「複製這一小節」，再按「貼上小節」。</li><li>寫錯了按「復原」或「刪除」。</li><li>按「試聽」聽聽看。</li></ol><p>歌曲會自動存在這台裝置的瀏覽器裡。清除瀏覽資料會一起清掉，重要的歌請另外存成圖片。</p>',[["我知道了","main"]]);
+$("#help").onclick=()=>dialog('<h2>使用說明</h2><ol><li>寫上歌名，選調號和拍號。</li><li>按藍色數字加音符。</li><li>要高音、低音、半拍，音符框起來時按下面的按鈕。</li><li>唱完一小節按「小節線」。</li><li>重複的小節：點裡面的音，按「複製這一小節」，再按「貼上小節」。</li><li>寫錯了按左下角的「回上一步」，或按「刪除」。</li><li>按「試聽」聽聽看。</li></ol><p>歌曲會自動存在這台裝置的瀏覽器裡。清除瀏覽資料會一起清掉，重要的歌請另外存成圖片。</p>',[["我知道了","main"]]);
 document.addEventListener("keydown",e=>{
-  if(e.target.matches("input,textarea,select")||$("#dlg").open||$("#pv").open||e.ctrlKey||e.metaKey)return;
+  if(e.target.matches("input,textarea,select")||$("#dlg").open||$("#pv").open||e.ctrlKey||e.metaKey){
+    if((e.ctrlKey||e.metaKey)&&!e.target.matches("input,textarea,select")&&!$("#dlg").open&&!$("#pv").open&&e.key.toLowerCase()==="z"){e.preventDefault();e.shiftKey?redo():undo()}
+    return}
   if(/^[0-7]$/.test(e.key))insert(note(+e.key),"加了 "+e.key);
   else if(e.key==="Backspace"){e.preventDefault();del()}
   else if(e.key==="ArrowLeft")move(-1);
